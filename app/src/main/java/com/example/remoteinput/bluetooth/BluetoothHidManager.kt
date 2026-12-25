@@ -130,10 +130,9 @@ class BluetoothHidManager private constructor(private val context: Context) {
     var currentButtons: Int = 0
         private set
 
-    // Mouse move & wheel accumulators for throttling (prevents BT HID queue overflow on HarmonyOS)
+    // Mouse move accumulator for throttling
     private val accumDx = AtomicInteger(0)
     private val accumDy = AtomicInteger(0)
-    private val accumWheel = AtomicInteger(0)
     @Volatile
     private var mouseSendScheduled = false
 
@@ -400,10 +399,9 @@ class BluetoothHidManager private constructor(private val context: Context) {
         mouseSendScheduled = false
         val dx = accumDx.getAndSet(0)
         val dy = accumDy.getAndSet(0)
-        val wheel = accumWheel.getAndSet(0)
-        if (dx != 0 || dy != 0 || wheel != 0) {
+        if (dx != 0 || dy != 0) {
             wakeIfIdle()
-            sendMouseReportNow(currentButtons, dx, dy, wheel)
+            sendMouseReportNow(currentButtons, dx, dy, 0)
         }
     }
 
@@ -451,9 +449,10 @@ class BluetoothHidManager private constructor(private val context: Context) {
     }
 
     fun sendScroll(amount: Int) {
-        if (connectedDevice == null || amount == 0) return
-        accumWheel.addAndGet(amount)
-        scheduleMouseSend()
+        sendHandler.post {
+            wakeIfIdle()
+            sendMouseReportNow(currentButtons, 0, 0, amount)
+        }
     }
 
     // --- Keyboard input ---

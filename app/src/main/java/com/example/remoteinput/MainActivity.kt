@@ -9,6 +9,8 @@ import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
@@ -34,9 +36,7 @@ import com.example.remoteinput.settings.SettingsDialog
 import com.example.remoteinput.settings.SettingsManager
 import com.example.remoteinput.ui.CompactKeyboardView
 import com.example.remoteinput.ui.HidKeyMapper
-import com.example.remoteinput.ui.ScrollWheelView
 import com.example.remoteinput.ui.TrackpadView
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var hidManager: BluetoothHidManager
     private lateinit var settings: SettingsManager
-    private lateinit var scrollWheelView: ScrollWheelView
     private lateinit var trackpadView: TrackpadView
     private lateinit var keyboardView: CompactKeyboardView
     private lateinit var statusContainer: LinearLayout
@@ -67,6 +66,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsButton: Button
     private lateinit var exitButton: Button
     private lateinit var leftClickButton: TextView
+    private lateinit var upKeyButton: TextView
+    private lateinit var downKeyButton: TextView
     private lateinit var rightClickButton: TextView
     private lateinit var trackpadContainer: LinearLayout
     private lateinit var mainContent: LinearLayout
@@ -79,16 +80,29 @@ class MainActivity : AppCompatActivity() {
     private var softKeyboardShowing = false
     private var settingsDialog: SettingsDialog? = null
 
+    // Auto-repeat handler for bottom [▲ 上] and [▼ 下] keyboard buttons
+    private val arrowRepeatHandler = Handler(Looper.getMainLooper())
+    private var activeArrowKeyCode: Int = 0
+    private val arrowRepeatRunnable = object : Runnable {
+        override fun run() {
+            val code = activeArrowKeyCode
+            if (code != 0) {
+                hidManager.sendKeyPress(0, code)
+                arrowRepeatHandler.postDelayed(this, settings.arrowRepeatIntervalMs)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         settings = SettingsManager(this)
 
-        // Apply default startup orientation before laying out views
-        if (settings.defaultLandscape) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Apply default startup orientation
+        requestedOrientation = if (settings.defaultLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
 
         hideSystemUI()
@@ -107,10 +121,11 @@ class MainActivity : AppCompatActivity() {
         fullscreenKbButton = findViewById(R.id.fullscreenKbButton)
         settingsButton = findViewById(R.id.settingsButton)
         exitButton = findViewById(R.id.exitButton)
-        scrollWheelView = findViewById(R.id.scrollWheelView)
         trackpadView = findViewById(R.id.trackpadView)
         keyboardView = findViewById(R.id.keyboardView)
         leftClickButton = findViewById(R.id.leftClickButton)
+        upKeyButton = findViewById(R.id.upKeyButton)
+        downKeyButton = findViewById(R.id.downKeyButton)
         rightClickButton = findViewById(R.id.rightClickButton)
         trackpadContainer = findViewById(R.id.trackpadContainer)
         mainContent = findViewById(R.id.mainContent)
@@ -118,13 +133,14 @@ class MainActivity : AppCompatActivity() {
 
         hidManager = BluetoothHidManager.getInstance(this)
 
-        // Sync persisted preferences
-        syncViewPreferences()
+        trackpadView.sensitivity = settings.pointerSensitivity
+        keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
+        keyboardView.hapticEnabled = settings.hapticEnabled
         applyKeepScreenOn(settings.keepScreenOn)
 
-        setupTrackpadAndWheel()
+        setupTrackpad()
         setupKeyboard()
-        setupMouseButtons()
+        setupBottomBarButtons()
         setupQuickShortcuts()
         setupStatusBarClick()
         setupSwapSideButton()
@@ -142,22 +158,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun syncViewPreferences() {
-        trackpadView.sensitivity = settings.pointerSensitivity
-        trackpadView.scrollSpeedMultiplier = settings.scrollSpeed
-        trackpadView.naturalScroll = settings.naturalScroll
-        trackpadView.doubleTapDragEnabled = settings.doubleTapDrag
-        trackpadView.hapticEnabled = settings.hapticEnabled
-
-        scrollWheelView.visibility = if (settings.showScrollWheel) View.VISIBLE else View.GONE
-        scrollWheelView.scrollSpeedMultiplier = settings.scrollSpeed
-        scrollWheelView.naturalScroll = settings.naturalScroll
-        scrollWheelView.hapticEnabled = settings.hapticEnabled
-
-        keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
-        keyboardView.hapticEnabled = settings.hapticEnabled
-    }
-
     override fun onResume() {
         super.onResume()
         hideSystemUI()
@@ -166,12 +166,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        stopArrowRepeat()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        stopArrowRepeat()
         settingsDialog?.dismiss()
         settingsDialog = null
         isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
         applyOrientationLayout()
+    }
+
+    private fun stopArrowRepeat() {
+        activeArrowKeyCode = 0
+        arrowRepeatHandler.removeCallbacks(arrowRepeatRunnable)
     }
 
     private fun applyKeepScreenOn(keepOn: Boolean) {
@@ -310,6 +321,22 @@ class MainActivity : AppCompatActivity() {
         trackpadContainer.layoutParams = tpParams
     }
 
+    private fun makeBottomKeyDrawable(fillColor: Int, borderColor: Int): GradientDrawable {
+        val density = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 7f * density
+            setColor(fillColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
+        }
+    }
+
+    private fun styleBottomButton(tv: TextView, theme: AppTheme, pressed: Boolean = false) {
+        val fill = if (pressed) theme.keyPressed else theme.keyBg
+        tv.background = makeBottomKeyDrawable(fill, theme.trackpadBorder)
+        tv.setTextColor(theme.keyText)
+    }
+
     private fun styleShortcutPill(btn: Button, theme: AppTheme) {
         val density = resources.displayMetrics.density
         val bg = GradientDrawable().apply {
@@ -339,12 +366,11 @@ class MainActivity : AppCompatActivity() {
         settingsButton.setTextColor(theme.accent)
         exitButton.setTextColor(theme.textSecondary)
 
-        leftClickButton.setBackgroundColor(theme.keyBg)
-        leftClickButton.setTextColor(theme.textSecondary)
-        rightClickButton.setBackgroundColor(theme.keyBg)
-        rightClickButton.setTextColor(theme.textSecondary)
+        styleBottomButton(leftClickButton, theme, false)
+        styleBottomButton(upKeyButton, theme, false)
+        styleBottomButton(downKeyButton, theme, false)
+        styleBottomButton(rightClickButton, theme, false)
 
-        scrollWheelView.applyTheme(theme)
         trackpadView.applyTheme(theme)
         keyboardView.applyTheme(theme)
 
@@ -505,25 +531,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchScroll(amount: Int) {
-        if (amount == 0) return
-        if (settings.scrollArrowFallback) {
-            // Arrow fallback: positive wheel = scroll UP -> Up Arrow; negative wheel = scroll DOWN -> Down Arrow
-            val keyCode = if (amount > 0) {
-                CompactKeyboardView.HidKeyCodes.KEY_UP
-            } else {
-                CompactKeyboardView.HidKeyCodes.KEY_DOWN
-            }
-            val count = abs(amount).coerceAtMost(4)
-            repeat(count) {
-                hidManager.sendKeyPress(0, keyCode)
-            }
-        } else {
-            hidManager.sendScroll(amount)
-        }
-    }
-
-    private fun setupTrackpadAndWheel() {
+    private fun setupTrackpad() {
         trackpadView.listener = object : TrackpadView.TrackpadListener {
             override fun onMove(dx: Int, dy: Int) {
                 hidManager.sendMouseMove(dx, dy)
@@ -538,20 +546,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onScroll(amount: Int) {
-                dispatchScroll(amount)
-            }
-
-            override fun onDragStateChanged(dragging: Boolean) {
-                hidManager.sendMouseButton(1, dragging)
-                leftClickButton.setBackgroundColor(
-                    if (dragging) settings.currentTheme.keyPressed else settings.currentTheme.keyBg
-                )
-            }
-        }
-
-        scrollWheelView.listener = object : ScrollWheelView.WheelListener {
-            override fun onWheelScroll(steps: Int) {
-                dispatchScroll(steps)
+                hidManager.sendScroll(amount)
             }
         }
     }
@@ -573,38 +568,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun setupMouseButtons() {
+    private fun bindArrowRepeatButton(button: TextView, keyCode: Int) {
+        button.setOnTouchListener { v, event ->
+            val theme = settings.currentTheme
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (settings.hapticEnabled) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    styleBottomButton(button, theme, pressed = true)
+                    // Exact same logic as Mac keyboard's ▲ / ▼ keys: fire once immediately, then auto-repeat if held
+                    hidManager.sendKeyPress(0, keyCode)
+                    stopArrowRepeat()
+                    activeArrowKeyCode = keyCode
+                    arrowRepeatHandler.postDelayed(arrowRepeatRunnable, 360L)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (activeArrowKeyCode == keyCode) {
+                        stopArrowRepeat()
+                    }
+                    styleBottomButton(button, theme, pressed = false)
+                }
+            }
+            true
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupBottomBarButtons() {
         leftClickButton.setOnTouchListener { v, event ->
             val theme = settings.currentTheme
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
                     hidManager.sendMouseButton(1, true)
-                    v.setBackgroundColor(theme.keyPressed)
+                    styleBottomButton(leftClickButton, theme, pressed = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     hidManager.sendMouseButton(1, false)
-                    v.setBackgroundColor(theme.keyBg)
+                    styleBottomButton(leftClickButton, theme, pressed = false)
                 }
             }
             true
         }
 
+        bindArrowRepeatButton(upKeyButton, CompactKeyboardView.HidKeyCodes.KEY_UP)
+        bindArrowRepeatButton(downKeyButton, CompactKeyboardView.HidKeyCodes.KEY_DOWN)
+
         rightClickButton.setOnTouchListener { v, event ->
             val theme = settings.currentTheme
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
                     hidManager.sendMouseButton(2, true)
-                    v.setBackgroundColor(theme.keyPressed)
+                    styleBottomButton(rightClickButton, theme, pressed = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     hidManager.sendMouseButton(2, false)
-                    v.setBackgroundColor(theme.keyBg)
+                    styleBottomButton(rightClickButton, theme, pressed = false)
                 }
             }
             true
@@ -684,25 +709,8 @@ class MainActivity : AppCompatActivity() {
                 onSensitivityChanged = { sens ->
                     trackpadView.sensitivity = sens
                 },
-                onScrollSpeedChanged = { spd ->
-                    trackpadView.scrollSpeedMultiplier = spd
-                    scrollWheelView.scrollSpeedMultiplier = spd
-                },
-                onNaturalScrollChanged = { natural ->
-                    trackpadView.naturalScroll = natural
-                    scrollWheelView.naturalScroll = natural
-                },
-                onShowScrollWheelChanged = { show ->
-                    scrollWheelView.visibility = if (show) View.VISIBLE else View.GONE
-                },
-                onScrollArrowFallbackChanged = { _ -> },
-                onDoubleTapDragChanged = { enabled ->
-                    trackpadView.doubleTapDragEnabled = enabled
-                },
                 onHapticChanged = { enabled ->
                     keyboardView.hapticEnabled = enabled
-                    trackpadView.hapticEnabled = enabled
-                    scrollWheelView.hapticEnabled = enabled
                 },
                 onKeepScreenOnChanged = { keepOn ->
                     applyKeepScreenOn(keepOn)

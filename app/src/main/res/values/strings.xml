@@ -11,5 +11,7 @@
     <string name="bt_hid_not_supported">当前设备不支持蓝牙键鼠 (HID)</string>
     <string name="select_device">选择连接设备</string>
     <string name="left_click">左键</string>
+    <string name="up_key">▲ 上</string>
+    <string name="down_key">▼ 下</string>
     <string name="right_click">右键</string>
 </resources>

@@ -11,8 +11,8 @@ android {
         applicationId = "com.ajuan.trackpad"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2"
+        versionCode = 3
+        versionName = "1.3"
     }
 
     buildTypes {

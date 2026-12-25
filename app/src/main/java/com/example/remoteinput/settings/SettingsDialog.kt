@@ -25,11 +25,6 @@ class SettingsDialog(
     private val onOrientationChanged: (Boolean) -> Unit,
     private val onUuModeChanged: (Boolean) -> Unit,
     private val onSensitivityChanged: (Float) -> Unit,
-    private val onScrollSpeedChanged: (Float) -> Unit,
-    private val onNaturalScrollChanged: (Boolean) -> Unit,
-    private val onShowScrollWheelChanged: (Boolean) -> Unit,
-    private val onScrollArrowFallbackChanged: (Boolean) -> Unit,
-    private val onDoubleTapDragChanged: (Boolean) -> Unit,
     private val onHapticChanged: (Boolean) -> Unit,
     private val onKeepScreenOnChanged: (Boolean) -> Unit
 ) : Dialog(context) {
@@ -94,56 +89,16 @@ class SettingsDialog(
         container.addView(makeDivider())
 
         // --- Mac & Trackpad section ---
-        container.addView(makeSectionLabel("MAC 快捷键与滚轮滑屏", theme))
+        container.addView(makeSectionLabel("MAC 快捷键与触控操作", theme))
 
         container.addView(makeToggleRow(
-            "UU 远程模式（⌘ 与顶栏复制粘贴发右 Ctrl）",
+            "UU 远程模式（⌘ 与全选/复制/粘贴发右 Ctrl）",
             "连鸿蒙平板用 UU 远程控 Mac 请开启（防拦截）；蓝牙直连 Mac 请关闭以发送原生 ⌘",
             settings.uuRemoteCmdMode,
             theme
         ) { checked ->
             settings.uuRemoteCmdMode = checked
             onUuModeChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "显示触控板左侧独立滚轮条",
-            "在触控板最左侧显示专属滑轮条，单指上下搓动即可顺滑滚屏（带齿轮刻度震动）",
-            settings.showScrollWheel,
-            theme
-        ) { checked ->
-            settings.showScrollWheel = checked
-            onShowScrollWheelChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "滚轮兼容模式（改发 ↑/↓ 方向键）",
-            "若鸿蒙平板/远程软件不响应蓝牙鼠标滚轮信号，开启此项可将双指滑屏与左侧滚轮转为上下方向键滚动",
-            settings.scrollArrowFallback,
-            theme
-        ) { checked ->
-            settings.scrollArrowFallback = checked
-            onScrollArrowFallbackChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "反转滑屏滚动方向",
-            "切换双指上下滑屏与左侧滚轮的滚动方向（适配 Mac 自然滚动习惯）",
-            settings.naturalScroll,
-            theme
-        ) { checked ->
-            settings.naturalScroll = checked
-            onNaturalScrollChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "单指双击按住拖拽",
-            "在触控板上快速点两下第二下不松手即可拖动窗口或框选文字",
-            settings.doubleTapDrag,
-            theme
-        ) { checked ->
-            settings.doubleTapDrag = checked
-            onDoubleTapDragChanged(checked)
         })
 
         // Pointer sensitivity slider (0.4x .. 3.0x)
@@ -171,30 +126,35 @@ class SettingsDialog(
         }
         container.addView(sensSeekBar)
 
-        // Scroll speed slider (0.4x .. 3.0x)
-        val scrollTitle = TextView(context).apply {
-            text = String.format(Locale.US, "双指滑屏与左侧滚轮速度：%.1fx", settings.scrollSpeed)
+        // Bottom Up/Down arrow long-press repeat speed slider (120ms slow .. 30ms fast)
+        // Map progress 0..18 -> interval = 125 - progress * 5 (35ms .. 125ms, default 65ms -> progress 12)
+        fun formatRepeatLabel(intervalMs: Long): String {
+            val cps = (1000f / intervalMs).toInt()
+            return "底部「上/下」键长按翻页速度：每秒约 ${cps} 次"
+        }
+
+        val repeatTitle = TextView(context).apply {
+            text = formatRepeatLabel(settings.arrowRepeatIntervalMs)
             textSize = 14f
             setTextColor(theme.keyText)
-            setPadding(0, dp(6), 0, dp(2))
+            setPadding(0, dp(8), 0, dp(2))
         }
-        container.addView(scrollTitle)
+        container.addView(repeatTitle)
 
-        val scrollSeekBar = SeekBar(context).apply {
-            max = 26
-            progress = ((settings.scrollSpeed - 0.4f) * 10f).toInt().coerceIn(0, 26)
+        val repeatSeekBar = SeekBar(context).apply {
+            max = 18
+            progress = ((125L - settings.arrowRepeatIntervalMs) / 5L).toInt().coerceIn(0, 18)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val value = 0.4f + p * 0.1f
-                    scrollTitle.text = String.format(Locale.US, "双指滑屏与左侧滚轮速度：%.1fx", value)
-                    settings.scrollSpeed = value
-                    onScrollSpeedChanged(value)
+                    val interval = (125L - p * 5L).coerceIn(35L, 125L)
+                    settings.arrowRepeatIntervalMs = interval
+                    repeatTitle.text = formatRepeatLabel(interval)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        container.addView(scrollSeekBar)
+        container.addView(repeatSeekBar)
 
         container.addView(makeDivider())
 
@@ -231,8 +191,8 @@ class SettingsDialog(
         })
 
         container.addView(makeToggleRow(
-            "按键与滚轮震动反馈",
-            "点击键盘、快捷键、滚轮刻度与左右键时提供马达震动",
+            "按键震动反馈",
+            "点击键盘、快捷键与底部「左键 · 上 · 下 · 右键」时提供轻微震动",
             settings.hapticEnabled,
             theme
         ) { checked ->

@@ -194,7 +194,7 @@
         android:orientation="horizontal"
         android:padding="4dp">
 
-        <!-- Trackpad module (Left wheel + Trackpad + Bottom L/R buttons) -->
+        <!-- Trackpad module (Full Trackpad + Bottom [左键] [▲ 上] [▼ 下] [右键] row) -->
         <LinearLayout
             android:id="@+id/trackpadContainer"
             android:layout_width="0dp"
@@ -203,32 +203,17 @@
             android:layout_marginEnd="4dp"
             android:orientation="vertical">
 
-            <LinearLayout
+            <com.example.remoteinput.ui.TrackpadView
+                android:id="@+id/trackpadView"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:orientation="horizontal">
+                android:layout_weight="1" />
 
-                <!-- Dedicated Left Scroll Wheel -->
-                <com.example.remoteinput.ui.ScrollWheelView
-                    android:id="@+id/scrollWheelView"
-                    android:layout_width="34dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp" />
-
-                <!-- Main Trackpad -->
-                <com.example.remoteinput.ui.TrackpadView
-                    android:id="@+id/trackpadView"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1" />
-            </LinearLayout>
-
-            <!-- Mouse buttons row cleanly below trackpad -->
+            <!-- Bottom row: 左键 | ▲ 上 | ▼ 下 | 右键 -->
             <LinearLayout
                 android:id="@+id/mouseButtons"
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
+                android:layout_height="44dp"
                 android:layout_marginTop="4dp"
                 android:orientation="horizontal">
 
@@ -236,24 +221,50 @@
                     android:id="@+id/leftClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
+                    android:layout_weight="1.25"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_click"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
+                    android:textColor="@color/key_text"
+                    android:textSize="13sp"
+                    android:background="@color/key_bg" />
+
+                <TextView
+                    android:id="@+id/upKeyButton"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.9"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:gravity="center"
+                    android:text="@string/up_key"
+                    android:textColor="@color/key_text"
+                    android:textSize="13sp"
+                    android:background="@color/key_bg" />
+
+                <TextView
+                    android:id="@+id/downKeyButton"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.9"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:gravity="center"
+                    android:text="@string/down_key"
+                    android:textColor="@color/key_text"
+                    android:textSize="13sp"
                     android:background="@color/key_bg" />
 
                 <TextView
                     android:id="@+id/rightClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
+                    android:layout_weight="1.25"
                     android:layout_marginStart="2dp"
                     android:gravity="center"
                     android:text="@string/right_click"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
+                    android:textColor="@color/key_text"
+                    android:textSize="13sp"
                     android:background="@color/key_bg" />
             </LinearLayout>
         </LinearLayout>

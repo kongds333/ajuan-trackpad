@@ -31,28 +31,10 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(KEY_SENSITIVITY, 1.4f)
         set(value) = prefs.edit().putFloat(KEY_SENSITIVITY, value).apply()
 
-    var scrollSpeed: Float
-        get() = prefs.getFloat(KEY_SCROLL_SPEED, 1.2f)
-        set(value) = prefs.edit().putFloat(KEY_SCROLL_SPEED, value).apply()
-
-    var naturalScroll: Boolean
-        get() = prefs.getBoolean(KEY_NATURAL_SCROLL, false)
-        set(value) = prefs.edit().putBoolean(KEY_NATURAL_SCROLL, value).apply()
-
-    // Dedicated scroll wheel strip on the left side of the trackpad
-    var showScrollWheel: Boolean
-        get() = prefs.getBoolean(KEY_SHOW_SCROLL_WHEEL, true)
-        set(value) = prefs.edit().putBoolean(KEY_SHOW_SCROLL_WHEEL, value).apply()
-
-    // Optional fallback: send Up/Down arrow keys if remote desktop client ignores BT HID wheel
-    var scrollArrowFallback: Boolean
-        get() = prefs.getBoolean(KEY_SCROLL_ARROW_FALLBACK, false)
-        set(value) = prefs.edit().putBoolean(KEY_SCROLL_ARROW_FALLBACK, value).apply()
-
-    // Double-tap & hold single finger to lock left-click drag
-    var doubleTapDrag: Boolean
-        get() = prefs.getBoolean(KEY_DOUBLE_TAP_DRAG, true)
-        set(value) = prefs.edit().putBoolean(KEY_DOUBLE_TAP_DRAG, value).apply()
+    // Repeat interval in ms when holding bottom [▲ 上] / [▼ 下] buttons (default 65ms, same as Mac keyboard)
+    var arrowRepeatIntervalMs: Long
+        get() = prefs.getLong(KEY_ARROW_REPEAT_MS, 65L)
+        set(value) = prefs.edit().putLong(KEY_ARROW_REPEAT_MS, value).apply()
 
     var hapticEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTIC, true)
@@ -75,11 +57,7 @@ class SettingsManager(context: Context) {
         private const val KEY_DEFAULT_LANDSCAPE = "default_landscape"
         private const val KEY_UU_REMOTE_CMD = "uu_remote_cmd_mode"
         private const val KEY_SENSITIVITY = "pointer_sensitivity"
-        private const val KEY_SCROLL_SPEED = "scroll_speed"
-        private const val KEY_NATURAL_SCROLL = "natural_scroll"
-        private const val KEY_SHOW_SCROLL_WHEEL = "show_scroll_wheel"
-        private const val KEY_SCROLL_ARROW_FALLBACK = "scroll_arrow_fallback"
-        private const val KEY_DOUBLE_TAP_DRAG = "double_tap_drag"
+        private const val KEY_ARROW_REPEAT_MS = "arrow_repeat_ms"
         private const val KEY_HAPTIC = "haptic_enabled"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_BUILTIN_KB = "use_builtin_keyboard"
