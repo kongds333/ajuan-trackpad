@@ -1,0 +1,667 @@
+package com.example.remoteinput
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.remoteinput.bluetooth.BluetoothHidManager
+import com.example.remoteinput.settings.AppTheme
+import com.example.remoteinput.settings.SettingsDialog
+import com.example.remoteinput.settings.SettingsManager
+import com.example.remoteinput.ui.CompactKeyboardView
+import com.example.remoteinput.ui.HidKeyMapper
+import com.example.remoteinput.ui.TrackpadView
+
+class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val PERMISSION_REQUEST_CODE = 100
+    }
+
+    private lateinit var hidManager: BluetoothHidManager
+    private lateinit var settings: SettingsManager
+    private lateinit var trackpadView: TrackpadView
+    private lateinit var keyboardView: CompactKeyboardView
+    private lateinit var statusContainer: LinearLayout
+    private lateinit var statusText: TextView
+    private lateinit var statusDot: View
+    private lateinit var swapSideButton: Button
+    private lateinit var fullscreenKbButton: Button
+    private lateinit var settingsButton: Button
+    private lateinit var exitButton: Button
+    private lateinit var leftClickButton: TextView
+    private lateinit var rightClickButton: TextView
+    private lateinit var trackpadContainer: FrameLayout
+    private lateinit var mainContent: LinearLayout
+    private lateinit var hiddenInput: EditText
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var statusBar: FrameLayout
+
+    private var keyboardFullscreen = false
+    private var isPortrait = false
+    private var softKeyboardShowing = false
+    private var settingsDialog: SettingsDialog? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        hideSystemUI()
+        setContentView(R.layout.activity_main)
+
+        settings = SettingsManager(this)
+
+        rootLayout = findViewById(R.id.rootLayout)
+        statusBar = findViewById(R.id.statusBar)
+        statusContainer = findViewById(R.id.statusContainer)
+        statusText = findViewById(R.id.statusText)
+        statusDot = findViewById(R.id.statusDot)
+        swapSideButton = findViewById(R.id.swapSideButton)
+        fullscreenKbButton = findViewById(R.id.fullscreenKbButton)
+        settingsButton = findViewById(R.id.settingsButton)
+        exitButton = findViewById(R.id.exitButton)
+        trackpadView = findViewById(R.id.trackpadView)
+        keyboardView = findViewById(R.id.keyboardView)
+        leftClickButton = findViewById(R.id.leftClickButton)
+        rightClickButton = findViewById(R.id.rightClickButton)
+        trackpadContainer = findViewById(R.id.trackpadContainer)
+        mainContent = findViewById(R.id.mainContent)
+        hiddenInput = findViewById(R.id.hiddenInput)
+
+        hidManager = BluetoothHidManager.getInstance(this)
+
+        // Apply persisted functional preferences
+        trackpadView.sensitivity = settings.pointerSensitivity
+        trackpadView.naturalScroll = settings.naturalScroll
+        keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
+        keyboardView.hapticEnabled = settings.hapticEnabled
+        applyKeepScreenOn(settings.keepScreenOn)
+
+        setupTrackpad()
+        setupKeyboard()
+        setupMouseButtons()
+        setupStatusBarClick()
+        setupSwapSideButton()
+        setupFullscreenKbButton()
+        setupSettingsButton()
+        setupExitButton()
+        setupHiddenInput()
+
+        isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        applyOrientationLayout()
+        applyTheme(settings.currentTheme)
+
+        if (checkPermissions()) {
+            initBluetooth()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemUI()
+        if (::hidManager.isInitialized) {
+            initBluetooth()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        settingsDialog?.dismiss()
+        settingsDialog = null
+        isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
+        applyOrientationLayout()
+    }
+
+    private fun applyKeepScreenOn(keepOn: Boolean) {
+        if (keepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun applyOrientationLayout() {
+        if (isPortrait) {
+            keyboardView.visibility = View.GONE
+            trackpadContainer.visibility = View.VISIBLE
+            mainContent.orientation = LinearLayout.VERTICAL
+
+            val tpParams = trackpadContainer.layoutParams as LinearLayout.LayoutParams
+            tpParams.width = LinearLayout.LayoutParams.MATCH_PARENT
+            tpParams.height = 0
+            tpParams.weight = 1f
+            tpParams.marginEnd = 0
+            tpParams.marginStart = 0
+            trackpadContainer.layoutParams = tpParams
+
+            keyboardFullscreen = false
+            softKeyboardShowing = false
+
+            swapSideButton.visibility = View.GONE
+            fullscreenKbButton.visibility = View.VISIBLE
+            fullscreenKbButton.text = "键盘"
+        } else {
+            hideSoftKeyboard()
+            keyboardView.visibility = View.VISIBLE
+            trackpadContainer.visibility = View.VISIBLE
+            mainContent.orientation = LinearLayout.HORIZONTAL
+
+            applyTrackpadPosition()
+
+            swapSideButton.visibility = View.VISIBLE
+            fullscreenKbButton.visibility = View.VISIBLE
+            fullscreenKbButton.text = "全屏"
+            keyboardFullscreen = false
+            softKeyboardShowing = false
+        }
+    }
+
+    private fun applyTrackpadPosition() {
+        if (isPortrait) return
+
+        val trackpadOnLeft = settings.trackpadOnLeft
+
+        mainContent.removeView(keyboardView)
+        mainContent.removeView(trackpadContainer)
+
+        if (trackpadOnLeft) {
+            mainContent.addView(trackpadContainer, 0)
+            mainContent.addView(keyboardView, 1)
+        } else {
+            mainContent.addView(keyboardView, 0)
+            mainContent.addView(trackpadContainer, 1)
+        }
+
+        val kbParams = keyboardView.layoutParams as LinearLayout.LayoutParams
+        kbParams.width = 0
+        kbParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+        kbParams.weight = 1f
+
+        val tpParams = trackpadContainer.layoutParams as LinearLayout.LayoutParams
+        tpParams.width = 0
+        tpParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+        tpParams.weight = 1f
+
+        val gap = (4 * resources.displayMetrics.density).toInt()
+        if (trackpadOnLeft) {
+            tpParams.marginEnd = gap
+            tpParams.marginStart = 0
+            kbParams.marginEnd = 0
+            kbParams.marginStart = 0
+        } else {
+            kbParams.marginEnd = gap
+            kbParams.marginStart = 0
+            tpParams.marginEnd = 0
+            tpParams.marginStart = 0
+        }
+
+        keyboardView.layoutParams = kbParams
+        trackpadContainer.layoutParams = tpParams
+    }
+
+    private fun applyTheme(theme: AppTheme) {
+        rootLayout.setBackgroundColor(theme.background)
+        statusBar.setBackgroundColor(theme.surface)
+        window.statusBarColor = theme.surface
+
+        statusText.setTextColor(theme.textSecondary)
+
+        swapSideButton.setTextColor(theme.accent)
+        fullscreenKbButton.setTextColor(theme.accent)
+        settingsButton.setTextColor(theme.accent)
+        exitButton.setTextColor(theme.textSecondary)
+
+        leftClickButton.setBackgroundColor(theme.keyBg)
+        leftClickButton.setTextColor(theme.textSecondary)
+        rightClickButton.setBackgroundColor(theme.keyBg)
+        rightClickButton.setTextColor(theme.textSecondary)
+
+        trackpadView.applyTheme(theme)
+        keyboardView.applyTheme(theme)
+
+        if (hidManager.isConnected) {
+            statusDot.setBackgroundColor(getColor(R.color.status_connected))
+        } else {
+            statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
+        }
+    }
+
+    private fun hideSystemUI() {
+        if (::settings.isInitialized) {
+            window.statusBarColor = settings.currentTheme.surface
+        }
+        window.decorView.windowInsetsController?.let {
+            it.hide(WindowInsets.Type.navigationBars())
+            it.systemBarsBehavior =
+                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.setSystemBarsAppearance(0,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
+        }
+    }
+
+    private fun checkPermissions(): Boolean {
+        val permissions = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN)
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE)
+                != PackageManager.PERMISSION_GRANTED) {
+                permissions.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+        }
+
+        return if (permissions.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, permissions.toTypedArray(), PERMISSION_REQUEST_CODE)
+            false
+        } else {
+            true
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERMISSION_REQUEST_CODE) {
+            if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+                initBluetooth()
+            } else {
+                Toast.makeText(this, "需要授予附近设备（蓝牙）权限才能使用", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun attachListener() {
+        hidManager.setListener(object : BluetoothHidManager.ConnectionListener {
+            override fun onConnected(device: BluetoothDevice) {
+                @SuppressLint("MissingPermission")
+                val name = device.name ?: device.address
+                statusText.text = getString(R.string.connected_to, name)
+                statusDot.setBackgroundColor(getColor(R.color.status_connected))
+            }
+
+            override fun onDisconnected() {
+                statusText.text = getString(R.string.not_connected)
+                statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
+            }
+
+            override fun onAppRegistered() {
+                statusText.text = "蓝牙就绪 — 点击此处连接"
+            }
+
+            override fun onError(message: String) {
+                if (message.contains("\n")) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("蓝牙连接帮助")
+                        .setMessage(message)
+                        .setPositiveButton("开启蓝牙可被发现") { _, _ -> makeDiscoverable() }
+                        .setNegativeButton("知道了", null)
+                        .show()
+                } else {
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onStatusUpdate(message: String) {
+                statusText.text = message
+            }
+        })
+    }
+
+    private fun initBluetooth() {
+        attachListener()
+
+        if (!hidManager.init()) {
+            Toast.makeText(this, R.string.bt_hid_not_supported, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun makeDiscoverable() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            hidManager.getDiscoverableIntent(300),
+            BluetoothHidManager.REQUEST_DISCOVERABLE
+        )
+    }
+
+    private fun setupStatusBarClick() {
+        statusContainer.setOnClickListener {
+            if (!hidManager.isConnected) {
+                showDevicePicker()
+            } else {
+                settingsButton.performClick()
+            }
+        }
+    }
+
+    private fun setupSwapSideButton() {
+        swapSideButton.setOnClickListener {
+            if (!isPortrait && !keyboardFullscreen) {
+                settings.trackpadOnLeft = !settings.trackpadOnLeft
+                applyTrackpadPosition()
+                val tip = if (settings.trackpadOnLeft) "已切换：左触控板 · 右键盘" else "已切换：左键盘 · 右触控板"
+                Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun setupTrackpad() {
+        trackpadView.listener = object : TrackpadView.TrackpadListener {
+            override fun onMove(dx: Int, dy: Int) {
+                hidManager.sendMouseMove(dx, dy)
+            }
+
+            override fun onTap() {
+                hidManager.sendMouseClick(1)
+            }
+
+            override fun onTwoFingerTap() {
+                hidManager.sendMouseClick(2)
+            }
+
+            override fun onScroll(amount: Int) {
+                hidManager.sendScroll(amount)
+            }
+        }
+    }
+
+    private fun setupKeyboard() {
+        keyboardView.listener = object : CompactKeyboardView.KeyboardListener {
+            override fun onKeyPress(modifier: Int, keyCode: Int) {
+                hidManager.sendKeyPress(modifier, keyCode)
+            }
+
+            override fun onKeyDown(modifier: Int, keyCode: Int) {
+                hidManager.sendKeyDown(modifier, keyCode)
+            }
+
+            override fun onKeyUp() {
+                hidManager.sendKeyUp()
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupMouseButtons() {
+        leftClickButton.setOnTouchListener { v, event ->
+            val theme = settings.currentTheme
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (settings.hapticEnabled) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    hidManager.sendMouseButton(1, true)
+                    v.setBackgroundColor(theme.keyPressed)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hidManager.sendMouseButton(1, false)
+                    v.setBackgroundColor(theme.keyBg)
+                }
+            }
+            true
+        }
+
+        rightClickButton.setOnTouchListener { v, event ->
+            val theme = settings.currentTheme
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (settings.hapticEnabled) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    hidManager.sendMouseButton(2, true)
+                    v.setBackgroundColor(theme.keyPressed)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hidManager.sendMouseButton(2, false)
+                    v.setBackgroundColor(theme.keyBg)
+                }
+            }
+            true
+        }
+    }
+
+    private fun setupFullscreenKbButton() {
+        fullscreenKbButton.setOnClickListener {
+            if (isPortrait) {
+                toggleSoftKeyboard()
+            } else {
+                keyboardFullscreen = !keyboardFullscreen
+
+                val kbParams = keyboardView.layoutParams as LinearLayout.LayoutParams
+
+                if (keyboardFullscreen) {
+                    kbParams.weight = 1f
+                    kbParams.marginEnd = 0
+                    kbParams.marginStart = 0
+                    trackpadContainer.visibility = View.GONE
+                    swapSideButton.visibility = View.GONE
+                    fullscreenKbButton.text = "分屏"
+                } else {
+                    trackpadContainer.visibility = View.VISIBLE
+                    swapSideButton.visibility = View.VISIBLE
+                    applyTrackpadPosition()
+                    fullscreenKbButton.text = "全屏"
+                }
+
+                keyboardView.layoutParams = kbParams
+            }
+        }
+    }
+
+    private fun setupSettingsButton() {
+        settingsButton.setOnClickListener {
+            val dialog = SettingsDialog(
+                context = this,
+                settings = settings,
+                isConnected = hidManager.isConnected,
+                isPortrait = isPortrait,
+                onConnect = {
+                    showDevicePicker()
+                },
+                onDisconnect = {
+                    hidManager.disconnect()
+                },
+                onMakeDiscoverable = {
+                    makeDiscoverable()
+                    statusText.text = "已开启可被发现 — 请在平板/电脑蓝牙中连接"
+                },
+                onThemeChanged = { theme ->
+                    applyTheme(theme)
+                },
+                onTrackpadPositionChanged = { _ ->
+                    if (!isPortrait && !keyboardFullscreen) {
+                        applyTrackpadPosition()
+                    }
+                },
+                onOrientationChanged = { portrait ->
+                    settingsDialog?.dismiss()
+                    settingsDialog = null
+                    requestedOrientation = if (portrait) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    }
+                },
+                onUuModeChanged = { enabled ->
+                    keyboardView.uuRemoteCmdMode = enabled
+                },
+                onSensitivityChanged = { sens ->
+                    trackpadView.sensitivity = sens
+                },
+                onNaturalScrollChanged = { natural ->
+                    trackpadView.naturalScroll = natural
+                },
+                onHapticChanged = { enabled ->
+                    keyboardView.hapticEnabled = enabled
+                },
+                onKeepScreenOnChanged = { keepOn ->
+                    applyKeepScreenOn(keepOn)
+                }
+            )
+            dialog.setOnDismissListener { settingsDialog = null }
+            settingsDialog = dialog
+            dialog.show()
+        }
+    }
+
+    private fun setupExitButton() {
+        exitButton.setOnClickListener {
+            finishAffinity()
+        }
+    }
+
+    private fun toggleSoftKeyboard() {
+        if (softKeyboardShowing) {
+            hideSoftKeyboard()
+        } else {
+            showSoftKeyboard()
+        }
+    }
+
+    private fun showSoftKeyboard() {
+        hiddenInput.visibility = View.VISIBLE
+        hiddenInput.requestFocus()
+        hiddenInput.postDelayed({
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(hiddenInput, InputMethodManager.SHOW_FORCED)
+        }, 100)
+        softKeyboardShowing = true
+        fullscreenKbButton.text = "收起"
+    }
+
+    private fun hideSoftKeyboard() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(hiddenInput.windowToken, 0)
+        hiddenInput.clearFocus()
+        softKeyboardShowing = false
+        if (isPortrait) {
+            fullscreenKbButton.text = "键盘"
+        }
+    }
+
+    private fun setupHiddenInput() {
+        hiddenInput.addTextChangedListener(object : TextWatcher {
+            private var previousText = ""
+
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                previousText = s?.toString() ?: ""
+            }
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+            override fun afterTextChanged(s: Editable?) {
+                val newText = s?.toString() ?: ""
+                if (newText.length > previousText.length) {
+                    val added = newText.substring(previousText.length)
+                    for (c in added) {
+                        val event = HidKeyMapper.mapChar(c)
+                        if (event != null) {
+                            hidManager.sendKeyPress(event.modifier, event.keyCode)
+                        }
+                    }
+                }
+                if (newText.length > 50) {
+                    hiddenInput.removeTextChangedListener(this)
+                    hiddenInput.setText("")
+                    hiddenInput.addTextChangedListener(this)
+                }
+            }
+        })
+
+        hiddenInput.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DEL -> {
+                        hidManager.sendKeyPress(0, CompactKeyboardView.HidKeyCodes.KEY_BACKSPACE)
+                        true
+                    }
+                    KeyEvent.KEYCODE_ENTER -> {
+                        hidManager.sendKeyPress(0, CompactKeyboardView.HidKeyCodes.KEY_ENTER)
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showDevicePicker() {
+        val devices = hidManager.pairedDevices.toList()
+
+        if (devices.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("暂无已配对设备")
+                .setMessage(
+                    "未找到已配对的蓝牙设备。\n\n" +
+                    "首次配对步骤：\n" +
+                    "1. 点击下方「开启蓝牙可被发现」\n" +
+                    "2. 打开平板或电脑的系统蓝牙设置\n" +
+                    "3. 搜索并点击本手机完成配对\n" +
+                    "4. 配对完成后将自动连接"
+                )
+                .setPositiveButton("开启蓝牙可被发现") { _, _ -> makeDiscoverable() }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        val names = devices.map { it.name ?: it.address }.toTypedArray()
+        val options = names + "开启蓝牙可被发现（配对新平板/电脑）"
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.select_device)
+            .setItems(options) { _, which ->
+                if (which < devices.size) {
+                    statusText.text = getString(R.string.connecting)
+                    hidManager.connectToDevice(devices[which])
+                } else {
+                    makeDiscoverable()
+                    statusText.text = "已开启可被发现 — 请在平板/电脑蓝牙中连接"
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (isPortrait && softKeyboardShowing) {
+            hideSoftKeyboard()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+}
