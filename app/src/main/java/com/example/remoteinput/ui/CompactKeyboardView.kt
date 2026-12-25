@@ -121,7 +121,8 @@ class CompactKeyboardView @JvmOverloads constructor(
         LOPT,
         ROPT,
         LCMD,
-        RCMD
+        RCMD,
+        EXIT_NUMPAD
     }
 
     data class Key(
@@ -131,12 +132,17 @@ class CompactKeyboardView @JvmOverloads constructor(
         val fnLabel: String = "",
         val keyCode: Int = 0,
         val fnKeyCode: Int = 0,
+        val fixedModifier: Int = 0,
         val widthMultiplier: Float = 1f,
         val role: KeyRole = KeyRole.NORMAL,
-        val repeatable: Boolean = false
+        val repeatable: Boolean = false,
+        val isAccentHighlight: Boolean = false
     ) {
         val isModifierOrToggle: Boolean
-            get() = role != KeyRole.NORMAL && role != KeyRole.LETTER && role != KeyRole.DUAL_SYMBOL
+            get() = role != KeyRole.NORMAL &&
+                    role != KeyRole.LETTER &&
+                    role != KeyRole.DUAL_SYMBOL &&
+                    role != KeyRole.EXIT_NUMPAD
     }
 
     private data class KeyRow(
@@ -151,10 +157,24 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     var listener: KeyboardListener? = null
+    var onNumpadModeChanged: ((Boolean) -> Unit)? = null
 
     // When true: ⌘ sends MOD_RCTRL (0x10) so HarmonyOS won't block it and UU Remote maps to Mac Command
     var uuRemoteCmdMode: Boolean = true
     var hapticEnabled: Boolean = true
+
+    var isNumpadMode: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                stopRepeat()
+                activePointers.clear()
+                clearTransientModifiers()
+                layoutKeys()
+                invalidate()
+                onNumpadModeChanged?.invoke(value)
+            }
+        }
 
     // Active modifier states
     private var fnActive = false
@@ -183,8 +203,8 @@ class CompactKeyboardView @JvmOverloads constructor(
         }
     }
 
-    // Authentic 6-row Apple Magic Keyboard / MacBook Pro layout
-    private val keyRows: List<KeyRow> = listOf(
+    // 1. Authentic 6-row Apple Magic Keyboard / MacBook Pro layout
+    private val fullKeyRows: List<KeyRow> = listOf(
         // Row 0: Slim Mac Function Row (esc, F1..F12, ⌦)
         KeyRow(
             heightWeight = 0.74f,
@@ -225,7 +245,7 @@ class CompactKeyboardView @JvmOverloads constructor(
                 Key("⌫", subLabel = "delete", fnLabel = "⌦", keyCode = HidKeyCodes.KEY_BACKSPACE, fnKeyCode = HidKeyCodes.KEY_DELETE, widthMultiplier = 1.55f, repeatable = true)
             )
         ),
-        // Row 2: Mac Tab + QWERTY + [ ] \
+        // Row 2: Mac Tab + QWERTY + brackets + backslash
         KeyRow(
             heightWeight = 1.0f,
             keys = listOf(
@@ -301,12 +321,68 @@ class CompactKeyboardView @JvmOverloads constructor(
         )
     )
 
+    // 2. Large-button 4x5 Numeric Keypad layout (sends standard top-row HID codes so NumLock state never interferes)
+    private val numpadKeyRows: List<KeyRow> = listOf(
+        // Row 0: esc | / | * | ⌫ 退格
+        KeyRow(
+            heightWeight = 0.92f,
+            keys = listOf(
+                Key("esc", keyCode = HidKeyCodes.KEY_ESCAPE),
+                Key("/", keyCode = HidKeyCodes.KEY_SLASH),
+                Key("*", keyCode = HidKeyCodes.KEY_8, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("⌫", subLabel = "退格", keyCode = HidKeyCodes.KEY_BACKSPACE, repeatable = true)
+            )
+        ),
+        // Row 1: 7 | 8 | 9 | -
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("7", keyCode = HidKeyCodes.KEY_7),
+                Key("8", keyCode = HidKeyCodes.KEY_8),
+                Key("9", keyCode = HidKeyCodes.KEY_9),
+                Key("-", keyCode = HidKeyCodes.KEY_MINUS, repeatable = true)
+            )
+        ),
+        // Row 2: 4 | 5 | 6 | +
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("4", keyCode = HidKeyCodes.KEY_4),
+                Key("5", keyCode = HidKeyCodes.KEY_5),
+                Key("6", keyCode = HidKeyCodes.KEY_6),
+                Key("+", keyCode = HidKeyCodes.KEY_EQUAL, fixedModifier = HidKeyCodes.MOD_LSHIFT, repeatable = true)
+            )
+        ),
+        // Row 3: 1 | 2 | 3 | ⇥ Tab
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("1", keyCode = HidKeyCodes.KEY_1),
+                Key("2", keyCode = HidKeyCodes.KEY_2),
+                Key("3", keyCode = HidKeyCodes.KEY_3),
+                Key("⇥", subLabel = "Tab", keyCode = HidKeyCodes.KEY_TAB)
+            )
+        ),
+        // Row 4: ABC 返回 | 0 | . | ⏎ 回车
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("ABC", subLabel = "返回", role = KeyRole.EXIT_NUMPAD, isAccentHighlight = true),
+                Key("0", keyCode = HidKeyCodes.KEY_0),
+                Key(".", keyCode = HidKeyCodes.KEY_PERIOD),
+                Key("⏎", subLabel = "回车", keyCode = HidKeyCodes.KEY_ENTER, isAccentHighlight = true)
+            )
+        )
+    )
+
     private data class KeyRect(val key: Key, val rect: RectF, val rowHeight: Float)
     private val keyRects = mutableListOf<KeyRect>()
 
     private val density = resources.displayMetrics.density
-    private val keyPadding = 1.8f * density
-    private val keyRadius = 5f * density
+    private val fullKeyPadding = 1.8f * density
+    private val numpadKeyPadding = 3.2f * density
+    private val fullKeyRadius = 5f * density
+    private val numpadKeyRadius = 8f * density
 
     private val keyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.key_bg)
@@ -321,6 +397,12 @@ class CompactKeyboardView @JvmOverloads constructor(
     private val keyActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.accent)
         style = Paint.Style.FILL
+    }
+
+    private val keyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.trackpad_border)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
     }
 
     private val keyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -342,6 +424,7 @@ class CompactKeyboardView @JvmOverloads constructor(
         keyBgPaint.color = theme.keyBg
         keyPressedPaint.color = theme.keyPressed
         keyActivePaint.color = theme.accent
+        keyBorderPaint.color = theme.accent
         keyTextPaint.color = theme.keyText
         subTextPaint.color = theme.textSecondary
         invalidate()
@@ -356,11 +439,14 @@ class CompactKeyboardView @JvmOverloads constructor(
         keyRects.clear()
         if (width <= 0 || height <= 0) return
 
-        val totalHeightWeight = keyRows.sumOf { it.heightWeight.toDouble() }.toFloat()
+        val activeRows = if (isNumpadMode) numpadKeyRows else fullKeyRows
+        val pad = if (isNumpadMode) numpadKeyPadding else fullKeyPadding
+
+        val totalHeightWeight = activeRows.sumOf { it.heightWeight.toDouble() }.toFloat()
         val unitHeight = height.toFloat() / totalHeightWeight
         var currentY = 0f
 
-        for (row in keyRows) {
+        for (row in activeRows) {
             val rowH = unitHeight * row.heightWeight
             val totalWidthWeight = row.keys.sumOf { it.widthMultiplier.toDouble() }.toFloat()
             val unitWidth = width.toFloat() / totalWidthWeight
@@ -369,10 +455,10 @@ class CompactKeyboardView @JvmOverloads constructor(
             for (key in row.keys) {
                 val keyW = unitWidth * key.widthMultiplier
                 val rect = RectF(
-                    currentX + keyPadding,
-                    currentY + keyPadding,
-                    currentX + keyW - keyPadding,
-                    currentY + rowH - keyPadding
+                    currentX + pad,
+                    currentY + pad,
+                    currentX + keyW - pad,
+                    currentY + rowH - pad
                 )
                 keyRects.add(KeyRect(key, rect, rowH))
                 currentX += keyW
@@ -402,6 +488,7 @@ class CompactKeyboardView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val pressedSet = activePointers.values.toSet()
         val upperLetters = isShiftOn xor capsActive
+        val radius = if (isNumpadMode) numpadKeyRadius else fullKeyRadius
 
         for ((key, rect, rowH) in keyRects) {
             val isPressed = key in pressedSet
@@ -412,10 +499,15 @@ class CompactKeyboardView @JvmOverloads constructor(
                 isActive && key.role != KeyRole.CAPS -> keyActivePaint
                 else -> keyBgPaint
             }
-            canvas.drawRoundRect(rect, keyRadius, keyRadius, bg)
+            canvas.drawRoundRect(rect, radius, radius, bg)
+
+            // Subtle accent outline on ABC / Return keys in Numpad mode
+            if (isNumpadMode && key.isAccentHighlight && !isPressed) {
+                canvas.drawRoundRect(rect, radius, radius, keyBorderPaint)
+            }
 
             // Draw MacBook green LED dot on Caps Lock when active
-            if (key.role == KeyRole.CAPS && capsActive) {
+            if (!isNumpadMode && key.role == KeyRole.CAPS && capsActive) {
                 val dotR = 2.6f * density
                 canvas.drawCircle(rect.left + 5.5f * density, rect.top + 5.5f * density, dotR, capsDotPaint)
             }
@@ -423,7 +515,7 @@ class CompactKeyboardView @JvmOverloads constructor(
             val maxTextW = rect.width() - 4f * density
 
             // 1. If fn is active and key has fnLabel (e.g. Home / End / PgUp / PgDn / ⌦)
-            if (fnActive && key.fnLabel.isNotEmpty()) {
+            if (!isNumpadMode && fnActive && key.fnLabel.isNotEmpty()) {
                 val size = rowH * 0.30f
                 drawFittedText(canvas, key.fnLabel, rect.centerX(), rect.centerY() + size * 0.35f, maxTextW, size, keyTextPaint)
                 continue
@@ -441,23 +533,30 @@ class CompactKeyboardView @JvmOverloads constructor(
                 continue
             }
 
-            // 3. Mac modifier / special keys with stacked Apple symbol + small English Mac legend (e.g. ⌘ + command)
+            // 3. Keys with stacked primary symbol + small subtitle (e.g. ⌘ + command, or Numpad ⌫ + 退格 / ABC + 返回)
             if (key.subLabel.isNotEmpty()) {
-                val symSize = rowH * 0.31f
-                val subSize = rowH * 0.19f
+                val symSize = if (isNumpadMode) rowH * 0.34f else rowH * 0.31f
+                val subSize = if (isNumpadMode) rowH * 0.20f else rowH * 0.19f
                 val subPaint = if (isActive && key.role != KeyRole.CAPS) keyTextPaint else subTextPaint
-                drawFittedText(canvas, key.label, rect.centerX(), rect.top + rowH * 0.48f, maxTextW, symSize, keyTextPaint)
-                drawFittedText(canvas, key.subLabel, rect.centerX(), rect.bottom - rowH * 0.14f, maxTextW, subSize, subPaint)
+                val topOffset = if (isNumpadMode) 0.46f else 0.48f
+                val botOffset = if (isNumpadMode) 0.16f else 0.14f
+                drawFittedText(canvas, key.label, rect.centerX(), rect.top + rowH * topOffset, maxTextW, symSize, keyTextPaint)
+                drawFittedText(canvas, key.subLabel, rect.centerX(), rect.bottom - rowH * botOffset, maxTextW, subSize, subPaint)
                 continue
             }
 
-            // 4. Letter keys & single-label keys (esc, F1..F12, fn, space, arrows)
+            // 4. Letter keys, large Numpad digits, & single-label keys
             val displayLabel = when (key.role) {
                 KeyRole.LETTER -> if (upperLetters) key.shiftLabel else key.label
                 else -> key.label
             }
-            val baseSize = if (displayLabel.length >= 3) rowH * 0.28f else rowH * 0.35f
-            drawFittedText(canvas, displayLabel, rect.centerX(), rect.centerY() + baseSize * 0.34f, maxTextW, baseSize, keyTextPaint)
+            val baseSize = when {
+                isNumpadMode && displayLabel.length == 1 -> rowH * 0.42f
+                isNumpadMode -> rowH * 0.32f
+                displayLabel.length >= 3 -> rowH * 0.28f
+                else -> rowH * 0.35f
+            }
+            drawFittedText(canvas, displayLabel, rect.centerX(), rect.centerY() + baseSize * 0.35f, maxTextW, baseSize, keyTextPaint)
         }
     }
 
@@ -491,8 +590,22 @@ class CompactKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun clearTransientModifiers() {
+        fnActive = false
+        lShiftActive = false
+        rShiftActive = false
+        ctrlActive = false
+        lOptActive = false
+        rOptActive = false
+        lCmdActive = false
+        rCmdActive = false
+    }
+
     private fun computeModifiersForKey(key: Key): Int {
-        var mod = 0
+        if (isNumpadMode) {
+            return key.fixedModifier
+        }
+        var mod = key.fixedModifier
         if (lShiftActive) mod = mod or HidKeyCodes.MOD_LSHIFT
         if (rShiftActive) mod = mod or HidKeyCodes.MOD_RSHIFT
         // Apply Caps Lock to letters only (invert Shift on letters, exact Mac behavior)
@@ -532,12 +645,12 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private fun fireNormalKey(key: Key, autoReleaseModifiers: Boolean) {
-        val code = if (fnActive && key.fnKeyCode != 0) key.fnKeyCode else key.keyCode
+        val code = if (!isNumpadMode && fnActive && key.fnKeyCode != 0) key.fnKeyCode else key.keyCode
         if (code == 0) return
         val mod = computeModifiersForKey(key)
         listener?.onKeyPress(mod, code)
         modifierUsedWhileHeld = true
-        if (autoReleaseModifiers) {
+        if (autoReleaseModifiers && !isNumpadMode) {
             releaseOneShotModifiersNotHeld()
         }
     }
@@ -567,12 +680,17 @@ class CompactKeyboardView @JvmOverloads constructor(
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
                 val key = findKeyAt(event.getX(idx), event.getY(idx)) ?: return true
-                activePointers[pid] = key
                 triggerHaptic()
+
+                if (key.role == KeyRole.EXIT_NUMPAD) {
+                    isNumpadMode = false
+                    return true
+                }
+
+                activePointers[pid] = key
 
                 if (key.isModifierOrToggle) {
                     val currentlyActive = isRoleActive(key.role)
-                    // Sticky toggle: tap once to lock ON, tap again to cancel OFF (no stray Win/Cmd tap!)
                     toggleRole(key.role, !currentlyActive)
                     if (!currentlyActive) {
                         modifierUsedWhileHeld = false
@@ -597,7 +715,6 @@ class CompactKeyboardView @JvmOverloads constructor(
                     if (released == repeatKey) {
                         stopRepeat()
                     }
-                    // If user physically held a modifier while chording another key, auto-release on lift
                     if (released.isModifierOrToggle && released.role != KeyRole.CAPS && modifierUsedWhileHeld) {
                         toggleRole(released.role, false)
                     }

@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSelectAll: Button
     private lateinit var btnCopy: Button
     private lateinit var btnPaste: Button
+    private lateinit var btnNumpadToggle: Button
     private lateinit var swapSideButton: Button
     private lateinit var fullscreenTpButton: Button
     private lateinit var fullscreenKbButton: Button
@@ -119,6 +120,7 @@ class MainActivity : AppCompatActivity() {
         btnSelectAll = findViewById(R.id.btnSelectAll)
         btnCopy = findViewById(R.id.btnCopy)
         btnPaste = findViewById(R.id.btnPaste)
+        btnNumpadToggle = findViewById(R.id.btnNumpadToggle)
         swapSideButton = findViewById(R.id.swapSideButton)
         fullscreenTpButton = findViewById(R.id.fullscreenTpButton)
         fullscreenKbButton = findViewById(R.id.fullscreenKbButton)
@@ -239,12 +241,14 @@ class MainActivity : AppCompatActivity() {
             landscapeMode = LandscapeMode.SPLIT
             softKeyboardShowing = false
 
+            btnNumpadToggle.visibility = View.GONE
             swapSideButton.visibility = View.GONE
             fullscreenTpButton.visibility = View.GONE
             fullscreenKbButton.visibility = View.VISIBLE
             fullscreenKbButton.text = "键盘"
         } else {
             hideSoftKeyboard()
+            btnNumpadToggle.visibility = View.VISIBLE
             mainContent.orientation = LinearLayout.HORIZONTAL
             softKeyboardShowing = false
             applyLandscapeMode()
@@ -378,6 +382,23 @@ class MainActivity : AppCompatActivity() {
         btn.setTextColor(theme.keyText)
     }
 
+    private fun updateNumpadToggleAppearance(theme: AppTheme = settings.currentTheme) {
+        val density = resources.displayMetrics.density
+        val active = keyboardView.isNumpadMode
+        btnNumpadToggle.text = if (active) "全键盘" else "小键盘"
+        if (active) {
+            btnNumpadToggle.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 6f * density
+                setColor(theme.accent)
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.WHITE)
+            }
+            btnNumpadToggle.setTextColor(Color.WHITE)
+        } else {
+            styleShortcutPill(btnNumpadToggle, theme)
+        }
+    }
+
     private fun applyTheme(theme: AppTheme) {
         rootLayout.setBackgroundColor(theme.background)
         statusBar.setBackgroundColor(theme.surface)
@@ -388,6 +409,7 @@ class MainActivity : AppCompatActivity() {
         styleShortcutPill(btnSelectAll, theme)
         styleShortcutPill(btnCopy, theme)
         styleShortcutPill(btnPaste, theme)
+        updateNumpadToggleAppearance(theme)
 
         swapSideButton.setTextColor(theme.accent)
         fullscreenTpButton.setTextColor(theme.accent)
@@ -551,6 +573,20 @@ class MainActivity : AppCompatActivity() {
             if (isLeftButtonLocked) setLeftLockState(false)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_V, v)
         }
+        btnNumpadToggle.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (!isPortrait && landscapeMode == LandscapeMode.FULL_TRACKPAD) {
+                // If keyboard was hidden in Full Trackpad mode, bring back Split mode directly into Numpad
+                landscapeMode = LandscapeMode.SPLIT
+                applyLandscapeMode()
+                keyboardView.isNumpadMode = true
+            } else {
+                keyboardView.isNumpadMode = !keyboardView.isNumpadMode
+            }
+            updateNumpadToggleAppearance()
+        }
     }
 
     private fun setupStatusBarClick() {
@@ -595,6 +631,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupKeyboard() {
+        keyboardView.onNumpadModeChanged = { _ ->
+            updateNumpadToggleAppearance()
+        }
         keyboardView.listener = object : CompactKeyboardView.KeyboardListener {
             override fun onKeyPress(modifier: Int, keyCode: Int) {
                 hidManager.sendKeyPress(modifier, keyCode)

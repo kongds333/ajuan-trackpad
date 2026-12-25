@@ -34,7 +34,7 @@
                 android:paddingStart="7dp"
                 android:paddingEnd="7dp" />
 
-            <!-- Quick Mac Shortcuts: Select All / Copy / Paste -->
+            <!-- Quick Mac Shortcuts: Select All / Copy / Paste / Numpad -->
             <LinearLayout
                 android:id="@+id/quickShortcutBar"
                 android:layout_width="wrap_content"
@@ -80,7 +80,23 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
+                    android:layout_marginEnd="3dp"
                     android:text="粘贴"
+                    android:textColor="@color/key_text"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btnNumpadToggle"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:text="小键盘"
                     android:textColor="@color/key_text"
                     android:textSize="11sp"
                     android:minWidth="0dp"
@@ -185,7 +201,7 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Main content: default trackpad left, Mac keyboard right -->
+    <!-- Main content: default trackpad left, Mac keyboard / Numpad right -->
     <LinearLayout
         android:id="@+id/mainContent"
         android:layout_width="match_parent"
@@ -282,7 +298,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Mac Keyboard area (Right by default) -->
+        <!-- Mac Keyboard / Numpad area (Right by default) -->
         <com.example.remoteinput.ui.CompactKeyboardView
             android:id="@+id/keyboardView"
             android:layout_width="0dp"
