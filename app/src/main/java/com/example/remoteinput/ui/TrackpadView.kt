@@ -27,6 +27,8 @@ class TrackpadView @JvmOverloads constructor(
 
     var listener: TrackpadListener? = null
     var sensitivity: Float = 1.4f
+    // true = Mac Natural Scrolling (two fingers swipe UP -> content moves UP / views below; swipe DOWN -> content moves DOWN)
+    var naturalScroll: Boolean = true
     var isLeftLocked: Boolean = false
         set(value) {
             field = value
@@ -107,6 +109,14 @@ class TrackpadView @JvmOverloads constructor(
         }
     }
 
+    private fun twoFingerCenterY(event: MotionEvent): Float {
+        return if (event.pointerCount >= 2) {
+            (event.getY(0) + event.getY(1)) * 0.5f
+        } else {
+            event.y
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         pointerCount = event.pointerCount
@@ -127,7 +137,7 @@ class TrackpadView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 wasTwoFinger = true
                 if (event.pointerCount >= 2) {
-                    lastScrollY = event.getY(1)
+                    lastScrollY = twoFingerCenterY(event)
                 }
                 return true
             }
@@ -143,12 +153,16 @@ class TrackpadView @JvmOverloads constructor(
                     lastX = event.x
                     lastY = event.y
                 } else if (pointerCount >= 2) {
-                    val scrollDy = event.getY(1) - lastScrollY
-                    val scrollAmount = -(scrollDy * 0.15f).toInt()
+                    val currentCenterY = twoFingerCenterY(event)
+                    val scrollDy = currentCenterY - lastScrollY
+                    val rawTicks = (scrollDy * 0.15f).toInt()
+                    // Mac Natural Scroll: swipe fingers UP (scrollDy < 0) -> negative wheel (scroll page down)
+                    // Traditional Scroll: swipe fingers UP (scrollDy < 0) -> positive wheel (scroll page up)
+                    val scrollAmount = if (naturalScroll) rawTicks else -rawTicks
                     if (scrollAmount != 0) {
                         isMoving = true
                         listener?.onScroll(scrollAmount)
-                        lastScrollY = event.getY(1)
+                        lastScrollY = currentCenterY
                     }
                 }
                 return true

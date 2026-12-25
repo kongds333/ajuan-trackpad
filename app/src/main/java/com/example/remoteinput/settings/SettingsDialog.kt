@@ -24,6 +24,7 @@ class SettingsDialog(
     private val onDefaultLandscapeChanged: (Boolean) -> Unit,
     private val onOrientationChanged: (Boolean) -> Unit,
     private val onUuModeChanged: (Boolean) -> Unit,
+    private val onNaturalScrollChanged: (Boolean) -> Unit,
     private val onSensitivityChanged: (Float) -> Unit,
     private val onHapticChanged: (Boolean) -> Unit,
     private val onKeepScreenOnChanged: (Boolean) -> Unit
@@ -99,6 +100,16 @@ class SettingsDialog(
         ) { checked ->
             settings.uuRemoteCmdMode = checked
             onUuModeChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "Mac 自然滑动（双指滑屏方向）",
+            "开启后与 Mac 触控板一致（双指上推页面上移）；关闭则为传统 Windows 滚轮方向",
+            settings.naturalScroll,
+            theme
+        ) { checked ->
+            settings.naturalScroll = checked
+            onNaturalScrollChanged(checked)
         })
 
         // Pointer sensitivity slider (0.4x .. 3.0x)

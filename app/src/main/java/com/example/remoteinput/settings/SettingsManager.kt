@@ -27,11 +27,16 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(KEY_UU_REMOTE_CMD, true)
         set(value) = prefs.edit().putBoolean(KEY_UU_REMOTE_CMD, value).apply()
 
+    // Mac Natural Scrolling: true = swipe two fingers UP pushes page UP (scrolls down), just like MacBook trackpad
+    var naturalScroll: Boolean
+        get() = prefs.getBoolean(KEY_NATURAL_SCROLL, true)
+        set(value) = prefs.edit().putBoolean(KEY_NATURAL_SCROLL, value).apply()
+
     var pointerSensitivity: Float
         get() = prefs.getFloat(KEY_SENSITIVITY, 1.4f)
         set(value) = prefs.edit().putFloat(KEY_SENSITIVITY, value).apply()
 
-    // Repeat interval in ms when holding bottom [▲ 上] / [▼ 下] buttons (default 65ms, same as Mac keyboard)
+    // Repeat interval in ms when holding bottom [▲] / [▼] buttons (default 65ms, same as Mac keyboard)
     var arrowRepeatIntervalMs: Long
         get() = prefs.getLong(KEY_ARROW_REPEAT_MS, 65L)
         set(value) = prefs.edit().putLong(KEY_ARROW_REPEAT_MS, value).apply()
@@ -56,6 +61,7 @@ class SettingsManager(context: Context) {
         private const val KEY_TRACKPAD_LEFT = "trackpad_on_left_v2"
         private const val KEY_DEFAULT_LANDSCAPE = "default_landscape"
         private const val KEY_UU_REMOTE_CMD = "uu_remote_cmd_mode"
+        private const val KEY_NATURAL_SCROLL = "mac_natural_scroll_v6"
         private const val KEY_SENSITIVITY = "pointer_sensitivity"
         private const val KEY_ARROW_REPEAT_MS = "arrow_repeat_ms"
         private const val KEY_HAPTIC = "haptic_enabled"

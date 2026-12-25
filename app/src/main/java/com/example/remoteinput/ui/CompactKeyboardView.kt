@@ -363,11 +363,11 @@ class CompactKeyboardView @JvmOverloads constructor(
                 Key("⇥", subLabel = "Tab", keyCode = HidKeyCodes.KEY_TAB)
             )
         ),
-        // Row 4: ABC 返回 | 0 | . | ⏎ 回车
+        // Row 4: = | 0 | . | ⏎ 回车
         KeyRow(
             heightWeight = 1.0f,
             keys = listOf(
-                Key("ABC", subLabel = "返回", role = KeyRole.EXIT_NUMPAD, isAccentHighlight = true),
+                Key("=", keyCode = HidKeyCodes.KEY_EQUAL),
                 Key("0", keyCode = HidKeyCodes.KEY_0),
                 Key(".", keyCode = HidKeyCodes.KEY_PERIOD),
                 Key("⏎", subLabel = "回车", keyCode = HidKeyCodes.KEY_ENTER, isAccentHighlight = true)

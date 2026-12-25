@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         hidManager = BluetoothHidManager.getInstance(this)
 
         trackpadView.sensitivity = settings.pointerSensitivity
+        trackpadView.naturalScroll = settings.naturalScroll
         keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
         keyboardView.hapticEnabled = settings.hapticEnabled
         applyKeepScreenOn(settings.keepScreenOn)
@@ -803,6 +804,9 @@ class MainActivity : AppCompatActivity() {
                 },
                 onUuModeChanged = { enabled ->
                     keyboardView.uuRemoteCmdMode = enabled
+                },
+                onNaturalScrollChanged = { natural ->
+                    trackpadView.naturalScroll = natural
                 },
                 onSensitivityChanged = { sens ->
                     trackpadView.sensitivity = sens
