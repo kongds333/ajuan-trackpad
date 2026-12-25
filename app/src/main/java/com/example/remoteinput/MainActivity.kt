@@ -37,7 +37,11 @@ import com.example.remoteinput.settings.SettingsDialog
 import com.example.remoteinput.settings.SettingsManager
 import com.example.remoteinput.ui.CompactKeyboardView
 import com.example.remoteinput.ui.CompactKeyboardView.LayoutMode
+import com.example.remoteinput.ui.FrostedGlassDrawable
 import com.example.remoteinput.ui.HidKeyMapper
+import com.example.remoteinput.ui.LiquidBackdropDrawable
+import com.example.remoteinput.ui.LiquidGlassKit
+import com.example.remoteinput.ui.LiquidTopBarDrawable
 import com.example.remoteinput.ui.TrackpadView
 
 class MainActivity : AppCompatActivity() {
@@ -87,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     // 0 = unlocked, 1 = left mouse button locked, 2 = right mouse button locked
     private var lockedMouseButton: Int = 0
     private var settingsDialog: SettingsDialog? = null
+    private var backdropDrawable: LiquidBackdropDrawable? = null
 
     // Auto-repeat handler for bottom [▲] and [▼] keyboard buttons
     private val arrowRepeatHandler = Handler(Looper.getMainLooper())
@@ -220,12 +225,12 @@ class MainActivity : AppCompatActivity() {
     private fun styleSingleLockButton(tv: TextView, isLocked: Boolean, theme: AppTheme) {
         val density = resources.displayMetrics.density
         if (isLocked) {
-            tv.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 7f * density
-                setColor(theme.accent)
-                setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
-            }
+            tv.background = FrostedGlassDrawable(
+                theme = theme,
+                cornerRadiusPx = 8.5f * density,
+                density = density,
+                state = FrostedGlassDrawable.GlassState.ACTIVE_LOCKED
+            )
             tv.setTextColor(Color.WHITE)
         } else {
             styleBottomButton(tv, theme, pressed = false)
@@ -377,41 +382,34 @@ class MainActivity : AppCompatActivity() {
         trackpadContainer.layoutParams = tpParams
     }
 
-    private fun makeBottomKeyDrawable(fillColor: Int, borderColor: Int): GradientDrawable {
-        val density = resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 7f * density
-            setColor(fillColor)
-            setStroke((1f * density).toInt().coerceAtLeast(1), borderColor)
+    private fun updateStatusDot(connected: Boolean) {
+        val color = getColor(if (connected) R.color.status_connected else R.color.status_disconnected)
+        statusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
         }
     }
 
     private fun styleBottomButton(tv: TextView, theme: AppTheme, pressed: Boolean = false) {
-        val fill = if (pressed) theme.keyPressed else theme.keyBg
-        tv.background = makeBottomKeyDrawable(fill, theme.trackpadBorder)
-        tv.setTextColor(theme.keyText)
+        val density = resources.displayMetrics.density
+        tv.background = FrostedGlassDrawable(
+            theme = theme,
+            cornerRadiusPx = 8.5f * density,
+            density = density,
+            state = if (pressed) FrostedGlassDrawable.GlassState.PRESSED else FrostedGlassDrawable.GlassState.NORMAL
+        )
+        tv.setTextColor(if (pressed) Color.WHITE else theme.keyText)
     }
 
     private fun styleShortcutPill(btn: Button, theme: AppTheme, active: Boolean = false) {
         val density = resources.displayMetrics.density
-        if (active) {
-            btn.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 6f * density
-                setColor(theme.accent)
-                setStroke((1f * density).toInt().coerceAtLeast(1), Color.WHITE)
-            }
-            btn.setTextColor(Color.WHITE)
-        } else {
-            btn.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 6f * density
-                setColor(theme.keyBg)
-                setStroke((1f * density).toInt().coerceAtLeast(1), theme.trackpadBorder)
-            }
-            btn.setTextColor(theme.keyText)
-        }
+        btn.background = FrostedGlassDrawable(
+            theme = theme,
+            cornerRadiusPx = 7f * density,
+            density = density,
+            state = if (active) FrostedGlassDrawable.GlassState.ACTIVE_LOCKED else FrostedGlassDrawable.GlassState.NORMAL
+        )
+        btn.setTextColor(if (active) Color.WHITE else theme.keyText)
     }
 
     private fun updateKeyboardModeButtons(theme: AppTheme = settings.currentTheme) {
@@ -427,9 +425,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyTheme(theme: AppTheme) {
-        rootLayout.setBackgroundColor(theme.background)
-        statusBar.setBackgroundColor(theme.surface)
-        window.statusBarColor = theme.surface
+        val density = resources.displayMetrics.density
+        val backdrop = backdropDrawable ?: LiquidBackdropDrawable(theme, settings.underGlowIntensity).also {
+            backdropDrawable = it
+            rootLayout.background = it
+        }
+        backdrop.update(theme, settings.underGlowIntensity)
+
+        statusBar.background = LiquidTopBarDrawable(theme, density)
+        window.statusBarColor = theme.background
+        window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.14f * settings.underGlowIntensity)
 
         statusText.setTextColor(theme.textSecondary)
 
@@ -453,16 +458,12 @@ class MainActivity : AppCompatActivity() {
         trackpadView.applyTheme(theme)
         keyboardView.applyTheme(theme)
 
-        if (hidManager.isConnected) {
-            statusDot.setBackgroundColor(getColor(R.color.status_connected))
-        } else {
-            statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
-        }
+        updateStatusDot(hidManager.isConnected)
     }
 
     private fun hideSystemUI() {
         if (::settings.isInitialized) {
-            window.statusBarColor = settings.currentTheme.surface
+            window.statusBarColor = settings.currentTheme.background
         }
         window.decorView.windowInsetsController?.let {
             it.hide(WindowInsets.Type.navigationBars())
@@ -518,7 +519,7 @@ class MainActivity : AppCompatActivity() {
                 @SuppressLint("MissingPermission")
                 val name = device.name ?: device.address
                 statusText.text = getString(R.string.connected_to, name)
-                statusDot.setBackgroundColor(getColor(R.color.status_connected))
+                updateStatusDot(true)
             }
 
             override fun onDisconnected() {
@@ -528,7 +529,7 @@ class MainActivity : AppCompatActivity() {
                     styleLockButtons(settings.currentTheme)
                 }
                 statusText.text = getString(R.string.not_connected)
-                statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
+                updateStatusDot(false)
             }
 
             override fun onAppRegistered() {
@@ -598,7 +599,32 @@ class MainActivity : AppCompatActivity() {
         updateKeyboardModeButtons()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindGlassPillPressFeedback(btn: Button) {
+        btn.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val density = resources.displayMetrics.density
+                    btn.background = FrostedGlassDrawable(
+                        theme = settings.currentTheme,
+                        cornerRadiusPx = 7f * density,
+                        density = density,
+                        state = FrostedGlassDrawable.GlassState.PRESSED
+                    )
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    styleShortcutPill(btn, settings.currentTheme, active = false)
+                }
+            }
+            false
+        }
+    }
+
     private fun setupQuickShortcuts() {
+        bindGlassPillPressFeedback(btnSelectAll)
+        bindGlassPillPressFeedback(btnCopy)
+        bindGlassPillPressFeedback(btnPaste)
+
         btnSelectAll.setOnClickListener { v ->
             if (lockedMouseButton != 0) setMouseLockMode(0)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_A, v)
@@ -829,6 +855,11 @@ class MainActivity : AppCompatActivity() {
                 },
                 onThemeChanged = { theme ->
                     applyTheme(theme)
+                },
+                onGlowIntensityChanged = { intensity ->
+                    val theme = settings.currentTheme
+                    backdropDrawable?.update(theme, intensity)
+                    window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.14f * intensity)
                 },
                 onTrackpadPositionChanged = { _ ->
                     if (!isPortrait && landscapeMode == LandscapeMode.SPLIT) {

@@ -9,8 +9,13 @@ class SettingsManager(context: Context) {
         context.getSharedPreferences("ghostboard_settings", Context.MODE_PRIVATE)
 
     var themeName: String
-        get() = prefs.getString(KEY_THEME, "Midnight") ?: "Midnight"
+        get() = prefs.getString(KEY_THEME, "LiquidGlass") ?: "LiquidGlass"
         set(value) = prefs.edit().putString(KEY_THEME, value).apply()
+
+    // Subtle upward ambient dark-blue underglow intensity (0.0f = off, 0.58f = subtle ethereal default, 1.0f = vivid)
+    var underGlowIntensity: Float
+        get() = prefs.getFloat(KEY_UNDERGLOW_INTENSITY, 0.58f)
+        set(value) = prefs.edit().putFloat(KEY_UNDERGLOW_INTENSITY, value).apply()
 
     // Default true: Trackpad on LEFT, Mac Keyboard on RIGHT
     var trackpadOnLeft: Boolean
@@ -27,7 +32,7 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(KEY_UU_REMOTE_CMD, true)
         set(value) = prefs.edit().putBoolean(KEY_UU_REMOTE_CMD, value).apply()
 
-    // Mac Natural Scrolling: true = swipe two fingers UP pushes page UP (scrolls down), just like MacBook trackpad
+    // Mac Natural Scrolling: true = swipe two fingers UP pushes page UP (scrolls down)
     var naturalScroll: Boolean
         get() = prefs.getBoolean(KEY_NATURAL_SCROLL, true)
         set(value) = prefs.edit().putBoolean(KEY_NATURAL_SCROLL, value).apply()
@@ -36,7 +41,7 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(KEY_SENSITIVITY, 1.4f)
         set(value) = prefs.edit().putFloat(KEY_SENSITIVITY, value).apply()
 
-    // Repeat interval in ms when holding bottom [▲] / [▼] buttons (default 65ms, same as Mac keyboard)
+    // Repeat interval in ms when holding bottom [▲] / [▼] buttons (default 65ms)
     var arrowRepeatIntervalMs: Long
         get() = prefs.getLong(KEY_ARROW_REPEAT_MS, 65L)
         set(value) = prefs.edit().putLong(KEY_ARROW_REPEAT_MS, value).apply()
@@ -61,7 +66,8 @@ class SettingsManager(context: Context) {
         get() = AppTheme.fromName(themeName)
 
     companion object {
-        private const val KEY_THEME = "theme"
+        private const val KEY_THEME = "theme_v9"
+        private const val KEY_UNDERGLOW_INTENSITY = "underglow_intensity_v9"
         private const val KEY_TRACKPAD_LEFT = "trackpad_on_left_v2"
         private const val KEY_DEFAULT_LANDSCAPE = "default_landscape"
         private const val KEY_UU_REMOTE_CMD = "uu_remote_cmd_mode"

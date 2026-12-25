@@ -14,103 +14,126 @@ data class AppTheme(
     val keyText: Int,
     val accent: Int,
     val accentDim: Int,
-    val textSecondary: Int
+    val textSecondary: Int,
+    val glowColor: Int
 ) {
     companion object {
-        val MIDNIGHT = AppTheme(
-            name = "Midnight",
-            displayName = "午夜紫",
-            background = Color.parseColor("#1A1A2E"),
-            surface = Color.parseColor("#16213E"),
-            trackpadBg = Color.parseColor("#0F3460"),
-            trackpadBorder = Color.parseColor("#533483"),
-            keyBg = Color.parseColor("#2A2A4A"),
-            keyPressed = Color.parseColor("#533483"),
-            keyText = Color.parseColor("#E0E0E0"),
-            accent = Color.parseColor("#7B68EE"),
-            accentDim = Color.parseColor("#5A4FCF"),
-            textSecondary = Color.parseColor("#9E9E9E")
-        )
-
-        val OCEAN = AppTheme(
-            name = "Ocean",
-            displayName = "深海蓝",
-            background = Color.parseColor("#0D1B2A"),
-            surface = Color.parseColor("#1B2838"),
-            trackpadBg = Color.parseColor("#1B3A4B"),
-            trackpadBorder = Color.parseColor("#006D77"),
-            keyBg = Color.parseColor("#1F3044"),
-            keyPressed = Color.parseColor("#006D77"),
-            keyText = Color.parseColor("#E0E0E0"),
-            accent = Color.parseColor("#00B4D8"),
-            accentDim = Color.parseColor("#0096B7"),
-            textSecondary = Color.parseColor("#8EACBB")
-        )
-
-        val FOREST = AppTheme(
-            name = "Forest",
-            displayName = "森林绿",
-            background = Color.parseColor("#1A1F16"),
-            surface = Color.parseColor("#2D3328"),
-            trackpadBg = Color.parseColor("#2E4032"),
-            trackpadBorder = Color.parseColor("#4A7C59"),
-            keyBg = Color.parseColor("#3A4A3A"),
-            keyPressed = Color.parseColor("#4A7C59"),
-            keyText = Color.parseColor("#D8E8D0"),
-            accent = Color.parseColor("#6BCB77"),
-            accentDim = Color.parseColor("#4AA95A"),
-            textSecondary = Color.parseColor("#8FA888")
-        )
-
-        val CRIMSON = AppTheme(
-            name = "Crimson",
-            displayName = "绯红",
-            background = Color.parseColor("#1A1012"),
-            surface = Color.parseColor("#2D1B21"),
-            trackpadBg = Color.parseColor("#3D1F28"),
-            trackpadBorder = Color.parseColor("#8B2252"),
-            keyBg = Color.parseColor("#3A2A30"),
-            keyPressed = Color.parseColor("#8B2252"),
-            keyText = Color.parseColor("#E8D0D8"),
-            accent = Color.parseColor("#E63946"),
-            accentDim = Color.parseColor("#C5303D"),
-            textSecondary = Color.parseColor("#B08890")
+        val LIQUID_GLASS = AppTheme(
+            name = "LiquidGlass",
+            displayName = "液态暗玻",
+            background = Color.parseColor("#05070C"),
+            surface = Color.parseColor("#0A0F1A"),
+            trackpadBg = Color.parseColor("#0D1626"),
+            trackpadBorder = Color.parseColor("#3B6CB8"),
+            keyBg = Color.parseColor("#162236"),
+            keyPressed = Color.parseColor("#2B64C8"),
+            keyText = Color.parseColor("#EEF4FF"),
+            accent = Color.parseColor("#4F96FF"),
+            accentDim = Color.parseColor("#2864C4"),
+            textSecondary = Color.parseColor("#8CA0BE"),
+            glowColor = Color.parseColor("#1C5EE0")
         )
 
         val SLATE = AppTheme(
             name = "Slate",
             displayName = "深空灰",
-            background = Color.parseColor("#1E1E1E"),
-            surface = Color.parseColor("#2D2D2D"),
-            trackpadBg = Color.parseColor("#333333"),
-            trackpadBorder = Color.parseColor("#555555"),
-            keyBg = Color.parseColor("#3C3C3C"),
-            keyPressed = Color.parseColor("#555555"),
-            keyText = Color.parseColor("#D4D4D4"),
-            accent = Color.parseColor("#CCCCCC"),
-            accentDim = Color.parseColor("#AAAAAA"),
-            textSecondary = Color.parseColor("#808080")
+            background = Color.parseColor("#0B0D10"),
+            surface = Color.parseColor("#13161B"),
+            trackpadBg = Color.parseColor("#171B22"),
+            trackpadBorder = Color.parseColor("#4E5A6E"),
+            keyBg = Color.parseColor("#222730"),
+            keyPressed = Color.parseColor("#3B485C"),
+            keyText = Color.parseColor("#E6ECF5"),
+            accent = Color.parseColor("#A8BEDB"),
+            accentDim = Color.parseColor("#788CA8"),
+            textSecondary = Color.parseColor("#828D9E"),
+            glowColor = Color.parseColor("#1B4EA8")
+        )
+
+        val MIDNIGHT = AppTheme(
+            name = "Midnight",
+            displayName = "午夜紫",
+            background = Color.parseColor("#090814"),
+            surface = Color.parseColor("#111124"),
+            trackpadBg = Color.parseColor("#121936"),
+            trackpadBorder = Color.parseColor("#58429C"),
+            keyBg = Color.parseColor("#1E1E3A"),
+            keyPressed = Color.parseColor("#53389E"),
+            keyText = Color.parseColor("#ECE8FA"),
+            accent = Color.parseColor("#8875FF"),
+            accentDim = Color.parseColor("#5E4FCF"),
+            textSecondary = Color.parseColor("#9692B5"),
+            glowColor = Color.parseColor("#4338CA")
+        )
+
+        val OCEAN = AppTheme(
+            name = "Ocean",
+            displayName = "深海蓝",
+            background = Color.parseColor("#040C14"),
+            surface = Color.parseColor("#0B1724"),
+            trackpadBg = Color.parseColor("#0E2233"),
+            trackpadBorder = Color.parseColor("#0E7490"),
+            keyBg = Color.parseColor("#14283B"),
+            keyPressed = Color.parseColor("#0284C7"),
+            keyText = Color.parseColor("#E6F4FA"),
+            accent = Color.parseColor("#38BDF8"),
+            accentDim = Color.parseColor("#0284C7"),
+            textSecondary = Color.parseColor("#84A9C0"),
+            glowColor = Color.parseColor("#0369A1")
+        )
+
+        val FOREST = AppTheme(
+            name = "Forest",
+            displayName = "森林绿",
+            background = Color.parseColor("#060C09"),
+            surface = Color.parseColor("#0E1712"),
+            trackpadBg = Color.parseColor("#122119"),
+            trackpadBorder = Color.parseColor("#2F6F4E"),
+            keyBg = Color.parseColor("#192B21"),
+            keyPressed = Color.parseColor("#2D6A4F"),
+            keyText = Color.parseColor("#E4F2EA"),
+            accent = Color.parseColor("#52B788"),
+            accentDim = Color.parseColor("#2D6A4F"),
+            textSecondary = Color.parseColor("#84A593"),
+            glowColor = Color.parseColor("#1B6B48")
+        )
+
+        val CRIMSON = AppTheme(
+            name = "Crimson",
+            displayName = "绯红",
+            background = Color.parseColor("#0D0608"),
+            surface = Color.parseColor("#1A0E13"),
+            trackpadBg = Color.parseColor("#241219"),
+            trackpadBorder = Color.parseColor("#882348"),
+            keyBg = Color.parseColor("#2A161E"),
+            keyPressed = Color.parseColor("#9D174D"),
+            keyText = Color.parseColor("#F5E6EC"),
+            accent = Color.parseColor("#F43F5E"),
+            accentDim = Color.parseColor("#BE123C"),
+            textSecondary = Color.parseColor("#B08896"),
+            glowColor = Color.parseColor("#881337")
         )
 
         val AMOLED = AppTheme(
             name = "AMOLED",
-            displayName = "纯黑",
+            displayName = "纯黑蓝光",
             background = Color.parseColor("#000000"),
-            surface = Color.parseColor("#0A0A0A"),
-            trackpadBg = Color.parseColor("#111111"),
-            trackpadBorder = Color.parseColor("#7B68EE"),
-            keyBg = Color.parseColor("#1A1A1A"),
-            keyPressed = Color.parseColor("#533483"),
-            keyText = Color.parseColor("#FFFFFF"),
-            accent = Color.parseColor("#7B68EE"),
-            accentDim = Color.parseColor("#5A4FCF"),
-            textSecondary = Color.parseColor("#666666")
+            surface = Color.parseColor("#05080F"),
+            trackpadBg = Color.parseColor("#070C17"),
+            trackpadBorder = Color.parseColor("#2D5AB0"),
+            keyBg = Color.parseColor("#0F1726"),
+            keyPressed = Color.parseColor("#2353B8"),
+            keyText = Color.parseColor("#F4F8FF"),
+            accent = Color.parseColor("#4D94FF"),
+            accentDim = Color.parseColor("#2563EB"),
+            textSecondary = Color.parseColor("#788BA8"),
+            glowColor = Color.parseColor("#164EC4")
         )
 
-        val ALL_THEMES = listOf(SLATE, MIDNIGHT, OCEAN, FOREST, CRIMSON, AMOLED)
+        val ALL_THEMES = listOf(LIQUID_GLASS, AMOLED, SLATE, OCEAN, MIDNIGHT, FOREST, CRIMSON)
 
         fun fromName(name: String): AppTheme {
-            return ALL_THEMES.firstOrNull { it.name == name } ?: MIDNIGHT
+            return ALL_THEMES.firstOrNull { it.name == name } ?: LIQUID_GLASS
         }
     }
 }

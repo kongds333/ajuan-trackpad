@@ -9,6 +9,8 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
+import com.example.remoteinput.ui.FrostedGlassDrawable
+import com.example.remoteinput.ui.LiquidGlassKit
 import java.util.Locale
 
 class SettingsDialog(
@@ -20,6 +22,7 @@ class SettingsDialog(
     private val onDisconnect: () -> Unit,
     private val onMakeDiscoverable: () -> Unit,
     private val onThemeChanged: (AppTheme) -> Unit,
+    private val onGlowIntensityChanged: (Float) -> Unit,
     private val onTrackpadPositionChanged: (Boolean) -> Unit,
     private val onDefaultLandscapeChanged: (Boolean) -> Unit,
     private val onOrientationChanged: (Boolean) -> Unit,
@@ -34,12 +37,14 @@ class SettingsDialog(
         super.onCreate(savedInstanceState)
 
         val theme = settings.currentTheme
+        val density = context.resources.displayMetrics.density
 
-        val outerBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(16).toFloat()
-            setColor(theme.surface)
-        }
+        val outerBg = FrostedGlassDrawable(
+            theme = theme,
+            cornerRadiusPx = 18f * density,
+            density = density,
+            state = FrostedGlassDrawable.GlassState.DIALOG_PANEL
+        )
 
         val scrollView = ScrollView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -86,6 +91,130 @@ class SettingsDialog(
             onMakeDiscoverable()
             dismiss()
         })
+
+        container.addView(makeDivider())
+
+        // --- Theme & Liquid Glass Glow section ---
+        container.addView(makeSectionLabel("液态磨砂玻璃与底部光晕", theme))
+
+        val themeScroll = HorizontalScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(4), 0, dp(6))
+        }
+
+        val themeRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        for (t in AppTheme.ALL_THEMES) {
+            val isSelected = t.name == settings.themeName
+
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = dp(12)
+                }
+            }
+
+            val swatch = FrameLayout(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+
+                val bg = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        t.background,
+                        LiquidGlassKit.blend(t.background, t.glowColor, 0.55f)
+                    )
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    if (isSelected) {
+                        setStroke(dp(2), t.accent)
+                    } else {
+                        setStroke(dp(1), LiquidGlassKit.withAlpha(Color.WHITE, 55))
+                    }
+                }
+                background = bg
+
+                addView(FrameLayout(context).apply {
+                    layoutParams = FrameLayout.LayoutParams(dp(14), dp(14)).apply {
+                        gravity = Gravity.CENTER
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(t.accent)
+                    }
+                })
+
+                setOnClickListener {
+                    settings.themeName = t.name
+                    onThemeChanged(t)
+                    dismiss()
+                }
+            }
+
+            item.addView(swatch)
+            item.addView(TextView(context).apply {
+                text = t.displayName
+                textSize = 11f
+                setTextColor(if (isSelected) theme.accent else theme.textSecondary)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, 0)
+            })
+
+            themeRow.addView(item)
+        }
+
+        themeScroll.addView(themeRow)
+        container.addView(themeScroll)
+
+        // Bottom ambient glow intensity slider (0% .. 100%, where 58% is subtle ethereal default)
+        fun formatGlowLabel(v: Float): String {
+            val pct = (v * 100f).toInt()
+            val desc = when {
+                pct == 0 -> "关闭"
+                pct <= 40 -> "极微弱"
+                pct <= 70 -> "似有若无（推荐）"
+                else -> "明亮氛围"
+            }
+            return "底部朝上暗蓝光晕：$pct% · $desc"
+        }
+
+        val glowTitle = TextView(context).apply {
+            text = formatGlowLabel(settings.underGlowIntensity)
+            textSize = 13.5f
+            setTextColor(theme.keyText)
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        container.addView(glowTitle)
+
+        val glowSeekBar = SeekBar(context).apply {
+            max = 110
+            progress = (settings.underGlowIntensity * 100f).toInt().coerceIn(0, 110)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val value = p / 100f
+                    settings.underGlowIntensity = value
+                    glowTitle.text = formatGlowLabel(value)
+                    onGlowIntensityChanged(value)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        container.addView(glowSeekBar)
 
         container.addView(makeDivider())
 
@@ -137,11 +266,10 @@ class SettingsDialog(
         }
         container.addView(sensSeekBar)
 
-        // Bottom Up/Down arrow long-press repeat speed slider (120ms slow .. 30ms fast)
-        // Map progress 0..18 -> interval = 125 - progress * 5 (35ms .. 125ms, default 65ms -> progress 12)
+        // Bottom Up/Down arrow long-press repeat speed slider
         fun formatRepeatLabel(intervalMs: Long): String {
             val cps = (1000f / intervalMs).toInt()
-            return "底部「上/下」键长按翻页速度：每秒约 ${cps} 次"
+            return "底部「▲/▼」键长按翻页速度：每秒约 ${cps} 次"
         }
 
         val repeatTitle = TextView(context).apply {
@@ -203,7 +331,7 @@ class SettingsDialog(
 
         container.addView(makeToggleRow(
             "按键震动反馈",
-            "点击键盘、快捷键与底部「左键 · 上 · 下 · 右键」时提供轻微震动",
+            "点击磨砂玻璃按键、快捷键与底部控制栏时提供细腻震动",
             settings.hapticEnabled,
             theme
         ) { checked ->
@@ -223,89 +351,6 @@ class SettingsDialog(
 
         container.addView(makeDivider())
 
-        // --- Theme section ---
-        container.addView(makeSectionLabel("主题配色", theme))
-
-        val themeScroll = HorizontalScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, dp(4), 0, dp(4))
-        }
-
-        val themeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        for (t in AppTheme.ALL_THEMES) {
-            val isSelected = t.name == settings.themeName
-
-            val item = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginEnd = dp(12)
-                }
-            }
-
-            val swatch = FrameLayout(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-
-                val bg = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(8).toFloat()
-                    setColor(t.background)
-                    if (isSelected) {
-                        setStroke(dp(3), t.accent)
-                    } else {
-                        setStroke(dp(1), t.trackpadBorder)
-                    }
-                }
-                background = bg
-
-                addView(FrameLayout(context).apply {
-                    layoutParams = FrameLayout.LayoutParams(dp(14), dp(14)).apply {
-                        gravity = Gravity.CENTER
-                    }
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(t.accent)
-                    }
-                })
-
-                setOnClickListener {
-                    settings.themeName = t.name
-                    onThemeChanged(t)
-                    dismiss()
-                }
-            }
-
-            item.addView(swatch)
-            item.addView(TextView(context).apply {
-                text = t.displayName
-                textSize = 11f
-                setTextColor(if (isSelected) theme.accent else theme.textSecondary)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, 0)
-            })
-
-            themeRow.addView(item)
-        }
-
-        themeScroll.addView(themeRow)
-        container.addView(themeScroll)
-
-        container.addView(makeDivider())
-
         // Close button
         container.addView(makeButton("关闭", theme.textSecondary) {
             dismiss()
@@ -320,7 +365,7 @@ class SettingsDialog(
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
             setBackgroundDrawableResource(android.R.color.transparent)
-            setDimAmount(0.6f)
+            setDimAmount(0.68f)
         }
     }
 
@@ -345,7 +390,7 @@ class SettingsDialog(
                 topMargin = dp(6)
                 bottomMargin = dp(6)
             }
-            setBackgroundColor(Color.argb(40, 255, 255, 255))
+            setBackgroundColor(Color.argb(34, 210, 230, 255))
         }
     }
 
