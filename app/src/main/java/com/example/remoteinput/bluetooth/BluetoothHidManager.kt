@@ -414,11 +414,19 @@ class BluetoothHidManager private constructor(private val context: Context) {
 
     private val mouseFlushRunnable = Runnable {
         mouseSendScheduled = false
-        val dx = accumDx.getAndSet(0)
-        val dy = accumDy.getAndSet(0)
-        if (dx != 0 || dy != 0) {
+        val totalDx = accumDx.get()
+        val totalDy = accumDy.get()
+        if (totalDx != 0 || totalDy != 0) {
+            // Preserve remainder above ±127 across consecutive 8ms frames so fast flicks never lose distance!
+            val stepDx = totalDx.coerceIn(-127, 127)
+            val stepDy = totalDy.coerceIn(-127, 127)
+            accumDx.addAndGet(-stepDx)
+            accumDy.addAndGet(-stepDy)
             wakeIfIdle()
-            sendMouseReportNow(currentButtons, dx, dy, 0)
+            sendMouseReportNow(currentButtons, stepDx, stepDy, 0)
+            if (accumDx.get() != 0 || accumDy.get() != 0) {
+                scheduleMouseSend()
+            }
         }
     }
 
@@ -570,6 +578,82 @@ class BluetoothHidManager private constructor(private val context: Context) {
         sendHandler.post {
             hidDevice?.sendReport(device, 1, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
             lastSendTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    @Volatile
+    private var flingInProgress = false
+
+    /**
+     * Simulates a crisp, natural 88ms high-velocity horizontal finger swipe-and-release fling
+     * on Android & HarmonyOS tablet Home Screens (and horizontal pagers/photo albums).
+     *
+     * @param fingerMovesLeft true = drag page LEFT (reveals RIGHT desktop page);
+     *                        false = drag page RIGHT (reveals LEFT desktop page).
+     */
+    fun sendSwipeFling(fingerMovesLeft: Boolean) {
+        val device = connectedDevice ?: return
+        if (flingInProgress) return
+        flingInProgress = true
+
+        sendHandler.post {
+            try {
+                wakeIfIdle()
+                // Clear any pending mouse delta
+                accumDx.set(0)
+                accumDy.set(0)
+
+                // Ensure any previous button state is cleanly released first
+                if (currentButtons != 0) {
+                    currentButtons = 0
+                    hidDevice?.sendReport(device, 2, byteArrayOf(0, 0, 0, 0))
+                    try { Thread.sleep(10) } catch (_: InterruptedException) {}
+                }
+
+                val dirSign = if (fingerMovesLeft) -1 else 1
+                val prepPush = (-dirSign * 120).toByte()
+                val prepStepBack = (dirSign * 80).toByte()
+
+                // 1. Runway pre-positioning (buttons = 0):
+                //    Guarantees >= 920px of unobstructed swipe runway (never hits screen wall)
+                //    AND starts >= 160px inside screen border (never triggers 40px system Edge-Back gesture!)
+                repeat(9) {
+                    hidDevice?.sendReport(device, 2, byteArrayOf(0, prepPush, 0, 0))
+                    try { Thread.sleep(3) } catch (_: InterruptedException) {}
+                }
+                repeat(2) {
+                    hidDevice?.sendReport(device, 2, byteArrayOf(0, prepStepBack, 0, 0))
+                    try { Thread.sleep(3) } catch (_: InterruptedException) {}
+                }
+                try { Thread.sleep(10) } catch (_: InterruptedException) {}
+
+                // 2. High-velocity 10-frame accelerated drag (815px in 80ms ≈ 10,180 px/s):
+                //    Crosses touchSlop (24px) in the very first 8ms frame (canceling any app icon tap/long-press),
+                //    feeds 10 clean samples to Android/HarmonyOS VelocityTracker, and releases at peak speed!
+                hidDevice?.sendReport(device, 2, byteArrayOf(1, 0, 0, 0))
+                val steps = intArrayOf(45, 70, 85, 92, 95, 95, 92, 88, 80, 73)
+                for (s in steps) {
+                    try { Thread.sleep(8) } catch (_: InterruptedException) {}
+                    val stepByte = (dirSign * s).toByte()
+                    hidDevice?.sendReport(device, 2, byteArrayOf(1, stepByte, 0, 0))
+                }
+
+                // 3. Immediate release right at peak velocity -> commits ViewPager / Swiper page turn!
+                try { Thread.sleep(6) } catch (_: InterruptedException) {}
+                hidDevice?.sendReport(device, 2, byteArrayOf(0, 0, 0, 0))
+
+                // 4. Wait briefly for page fling animation to lock in, then gently recenter cursor
+                try { Thread.sleep(42) } catch (_: InterruptedException) {}
+                val recenterByte = (-dirSign * 55).toByte()
+                repeat(2) {
+                    hidDevice?.sendReport(device, 2, byteArrayOf(0, recenterByte, 0, 0))
+                    try { Thread.sleep(4) } catch (_: InterruptedException) {}
+                }
+
+                lastSendTimeMs = System.currentTimeMillis()
+            } finally {
+                flingInProgress = false
+            }
         }
     }
 

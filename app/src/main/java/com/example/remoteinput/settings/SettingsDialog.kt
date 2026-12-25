@@ -29,7 +29,6 @@ class SettingsDialog(
     private val onUuModeChanged: (Boolean) -> Unit,
     private val onNaturalScrollChanged: (Boolean) -> Unit,
     private val onTwoFingerSwitchAppsChanged: (Boolean) -> Unit,
-    private val onMultiFingerNavChanged: (Boolean) -> Unit,
     private val onSensitivityChanged: (Float) -> Unit,
     private val onHapticChanged: (Boolean) -> Unit,
     private val onKeepScreenOnChanged: (Boolean) -> Unit
@@ -67,7 +66,7 @@ class SettingsDialog(
 
         // Title
         container.addView(TextView(context).apply {
-            text = "阿卷触控板 v2.0 · 设置"
+            text = "阿卷触控板 v2.1 · 设置"
             textSize = 18f
             setTextColor(theme.keyText)
             setPadding(0, 0, 0, dp(10))
@@ -223,18 +222,8 @@ class SettingsDialog(
         container.addView(makeSectionLabel("平板多指手势与 MAC 快捷键（安卓/鸿蒙通用）", theme))
 
         container.addView(makeToggleRow(
-            "三指返回 · 四指回桌面",
-            "触控板三指轻点/滑动返回上一级，四指轻点/滑动直接回到桌面（安卓与鸿蒙平板通用）",
-            settings.multiFingerNavEnabled,
-            theme
-        ) { checked ->
-            settings.multiFingerNavEnabled = checked
-            onMultiFingerNavChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "双指左右滑切换后台软件",
-            "开启时双指左右滑发 Alt+Tab 切软件（不松手继续左右滑可连挑软件）；关闭则发 ←/→ 翻桌面页",
+            "双指左右滑改为切后台软件（Alt+Tab）",
+            "默认关闭：双指左右滑直接模拟手指快划翻动平板桌面分页/图片；开启后改为在后台软件间切换（提示：长按顶栏「桌面」也能秒切上一个软件）",
             settings.twoFingerSwitchApps,
             theme
         ) { checked ->

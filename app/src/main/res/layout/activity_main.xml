@@ -20,38 +20,23 @@
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
-            <!-- Exit button -->
-            <Button
-                android:id="@+id/exitButton"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginStart="2dp"
-                android:text="退出"
-                android:textColor="@color/text_secondary"
-                android:textSize="11.5sp"
-                android:minWidth="0dp"
-                android:paddingStart="5dp"
-                android:paddingEnd="5dp" />
-
-            <!-- Universal Android & HarmonyOS Navigation + Mac Shortcuts + Keyboard Switchers -->
+            <!-- Uniform Frosted Pills: 返回 / 桌面 / 全选 / 复制 / 粘贴 / 手机键盘 / 小键盘 -->
             <LinearLayout
                 android:id="@+id/quickShortcutBar"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:layout_marginStart="2dp">
+                android:layout_marginStart="6dp">
 
-                <!-- Universal Back Icon Button -->
                 <Button
                     android:id="@+id/btnNavBack"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="33dp"
                     android:layout_marginEnd="3dp"
-                    android:text="↩︎ 返回"
-                    android:textColor="@color/background_dark"
+                    android:text="返回"
+                    android:textColor="@color/key_text"
                     android:textSize="11sp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
@@ -60,15 +45,14 @@
                     android:paddingStart="7dp"
                     android:paddingEnd="7dp" />
 
-                <!-- Universal Home Icon Button -->
                 <Button
                     android:id="@+id/btnNavHome"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="33dp"
-                    android:layout_marginEnd="5dp"
-                    android:text="⌂ 桌面"
-                    android:textColor="@color/background_dark"
+                    android:layout_marginEnd="3dp"
+                    android:text="桌面"
+                    android:textColor="@color/key_text"
                     android:textSize="11sp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
@@ -90,8 +74,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnCopy"
@@ -106,8 +90,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnPaste"
@@ -122,8 +106,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnPhoneKbToggle"
@@ -138,8 +122,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnNumpadToggle"
@@ -153,8 +137,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
             </LinearLayout>
 
             <!-- Centered status: dot + text (clickable to connect) -->
@@ -240,7 +224,7 @@
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_marginEnd="4dp"
                     android:text="设置"
                     android:textColor="@color/accent"
                     android:textSize="11.5sp"

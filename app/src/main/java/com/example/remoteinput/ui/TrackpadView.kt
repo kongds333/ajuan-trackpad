@@ -6,6 +6,7 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import com.example.remoteinput.R
 import com.example.remoteinput.settings.AppTheme
@@ -23,10 +24,9 @@ class TrackpadView @JvmOverloads constructor(
         fun onTap()
         fun onTwoFingerTap()
         fun onScroll(amount: Int)
-        fun onTwoFingerHorizontalStep(dir: Int, isReverseOfInitial: Boolean)
+        fun onTwoFingerHorizontalStep(dir: Int, isReverseOfInitial: Boolean, stepIndex: Int)
         fun onTwoFingerHorizontalFinish()
-        fun onThreeFingerBack()
-        fun onFourFingerHome()
+        fun onSingleFingerStrokeEnd(vxPxPerSec: Float, totalDxPx: Float, totalDyPx: Float, elapsedMs: Long)
     }
 
     companion object {
@@ -38,7 +38,6 @@ class TrackpadView @JvmOverloads constructor(
     var listener: TrackpadListener? = null
     var sensitivity: Float = 1.4f
     var naturalScroll: Boolean = true
-    var multiFingerNavEnabled: Boolean = true
     var hapticEnabled: Boolean = true
 
     // 0 = unlocked, 1 = left button locked, 2 = right button locked
@@ -58,9 +57,10 @@ class TrackpadView @JvmOverloads constructor(
     private var isMoving = false
     private var isTouching = false
     private var pointerCount = 0
-    private var maxPointersInGesture = 0
 
-    // Two-finger axis-locked scroll & horizontal app/desktop switch state
+    private var velocityTracker: VelocityTracker? = null
+
+    // Two-finger axis-locked scroll & horizontal desktop/app switch state
     private var wasTwoFinger = false
     private var twoFingerStartX = 0f
     private var twoFingerStartY = 0f
@@ -68,7 +68,7 @@ class TrackpadView @JvmOverloads constructor(
     private var lastHorizX = 0f
     private var twoFingerAxis = AXIS_NONE
     private var initialHorizSign = 0
-    private var horizSwitchStarted = false
+    private var horizStepCount = 0
 
     private val density = resources.displayMetrics.density
     private val cornerRadius = 14f * density
@@ -77,7 +77,6 @@ class TrackpadView @JvmOverloads constructor(
     private val bounds = RectF()
     private val clipPath = Path()
 
-    // Feather-light shadow (alpha 20 instead of 115)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(20, 0, 0, 0)
         style = Paint.Style.FILL
@@ -93,7 +92,6 @@ class TrackpadView @JvmOverloads constructor(
         alpha = 185
     }
 
-    // Whisper-thin single border (0.65dp instead of heavy double border)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 0.65f * density
@@ -119,12 +117,6 @@ class TrackpadView @JvmOverloads constructor(
         letterSpacing = 0.08f
     }
 
-    private val subHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.text_secondary)
-        textSize = 10f * density
-        textAlign = Paint.Align.CENTER
-    }
-
     private val lockedLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.accent)
         textSize = 13f * density
@@ -132,7 +124,6 @@ class TrackpadView @JvmOverloads constructor(
     }
 
     private val trackpadLabel: String = context.getString(R.string.trackpad_label)
-    private val subHintLabel: String = context.getString(R.string.trackpad_sub_hint)
     private val leftLockedLabel: String = context.getString(R.string.trackpad_left_locked_label)
     private val rightLockedLabel: String = context.getString(R.string.trackpad_right_locked_label)
 
@@ -140,7 +131,6 @@ class TrackpadView @JvmOverloads constructor(
         currentTheme = theme
         lockedBorderPaint.color = LiquidGlassKit.withAlpha(theme.accent, 175)
         labelPaint.color = LiquidGlassKit.withAlpha(theme.keyText, 150)
-        subHintPaint.color = LiquidGlassKit.withAlpha(theme.textSecondary, 130)
         lockedLabelPaint.color = theme.accent
         rebuildGlassShaders(width, height)
         invalidate()
@@ -227,11 +217,7 @@ class TrackpadView @JvmOverloads constructor(
             1 -> canvas.drawText(leftLockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
             2 -> canvas.drawText(rightLockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
             else -> if (!isMoving) {
-                val cy = height / 2f
-                canvas.drawText(trackpadLabel, width / 2f, cy - 2f * density, labelPaint)
-                if (multiFingerNavEnabled) {
-                    canvas.drawText(subHintLabel, width / 2f, cy + 15f * density, subHintPaint)
-                }
+                canvas.drawText(trackpadLabel, width / 2f, height / 2f + labelPaint.textSize / 3f, labelPaint)
             }
         }
     }
@@ -265,6 +251,9 @@ class TrackpadView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+
                 lastX = event.x
                 lastY = event.y
                 touchStartX = event.x
@@ -273,41 +262,28 @@ class TrackpadView @JvmOverloads constructor(
                 isMoving = false
                 isTouching = true
                 wasTwoFinger = false
-                maxPointersInGesture = 1
                 twoFingerAxis = AXIS_NONE
                 initialHorizSign = 0
-                horizSwitchStarted = false
+                horizStepCount = 0
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (event.pointerCount > maxPointersInGesture) {
-                    maxPointersInGesture = event.pointerCount
-                }
-                if (maxPointersInGesture == 2 && event.pointerCount == 2) {
-                    wasTwoFinger = true
+                wasTwoFinger = true
+                if (event.pointerCount == 2) {
                     twoFingerStartX = twoFingerCenterX(event)
                     twoFingerStartY = twoFingerCenterY(event)
                     lastScrollY = twoFingerStartY
                     lastHorizX = twoFingerStartX
                     twoFingerAxis = AXIS_NONE
-                } else if (maxPointersInGesture >= 3) {
-                    // 3 or 4 fingers placed: freeze cursor/scroll and release any active 2-finger switcher
-                    if (horizSwitchStarted) {
-                        horizSwitchStarted = false
-                        listener?.onTwoFingerHorizontalFinish()
-                    }
-                    isMoving = false
+                    horizStepCount = 0
                 }
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                // Suppress 1- and 2-finger movement once 3+ fingers are involved in this gesture
-                if (maxPointersInGesture >= 3) {
-                    return true
-                }
+                velocityTracker?.addMovement(event)
 
                 if (pointerCount == 1 && !wasTwoFinger) {
                     val dx = ((event.x - lastX) * sensitivity).toInt()
@@ -319,22 +295,22 @@ class TrackpadView @JvmOverloads constructor(
                     lastX = event.x
                     lastY = event.y
                     invalidate()
-                } else if (pointerCount == 2 && maxPointersInGesture == 2) {
+                } else if (pointerCount >= 2) {
                     val curX = twoFingerCenterX(event)
                     val curY = twoFingerCenterY(event)
 
-                    // Decide vertical scroll vs horizontal app/desktop switch cleanly
                     if (twoFingerAxis == AXIS_NONE) {
                         val totalDx = curX - twoFingerStartX
                         val totalDy = curY - twoFingerStartY
-                        if (hypot(totalDx, totalDy) > 10f * density) {
-                            twoFingerAxis = if (abs(totalDx) > abs(totalDy) * 1.22f) {
+                        if (hypot(totalDx, totalDy) > 9f * density) {
+                            twoFingerAxis = if (abs(totalDx) > abs(totalDy) * 1.18f) {
                                 AXIS_HORIZONTAL
                             } else {
                                 AXIS_VERTICAL
                             }
                             lastScrollY = curY
-                            lastHorizX = curX
+                            // Keep twoFingerStartX as anchor for instant first horizontal trigger!
+                            lastHorizX = twoFingerStartX
                         }
                     }
 
@@ -351,19 +327,21 @@ class TrackpadView @JvmOverloads constructor(
                             invalidate()
                         }
                     } else if (twoFingerAxis == AXIS_HORIZONTAL) {
-                        val stepThreshold = 40f * density
+                        // First step triggers crisply at 24dp; subsequent steps require 55dp
+                        val threshold = if (horizStepCount == 0) 24f * density else 55f * density
                         val deltaX = curX - lastHorizX
-                        if (abs(deltaX) >= stepThreshold) {
+                        if (abs(deltaX) >= threshold) {
                             val sign = if (deltaX > 0f) 1 else -1
                             if (initialHorizSign == 0) {
                                 initialHorizSign = sign
                             }
                             val isReverse = (sign != initialHorizSign)
-                            lastHorizX += sign * stepThreshold
+                            lastHorizX = curX
                             isMoving = true
-                            horizSwitchStarted = true
+                            val currentIdx = horizStepCount
+                            horizStepCount++
                             hapticTick()
-                            listener?.onTwoFingerHorizontalStep(sign, isReverse)
+                            listener?.onTwoFingerHorizontalStep(sign, isReverse, currentIdx)
                             lastX = curX
                             lastY = curY
                             invalidate()
@@ -374,48 +352,53 @@ class TrackpadView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
-                if (horizSwitchStarted) {
-                    horizSwitchStarted = false
+                velocityTracker?.addMovement(event)
+                velocityTracker?.computeCurrentVelocity(1000)
+                val vx = velocityTracker?.xVelocity ?: 0f
+                velocityTracker?.recycle()
+                velocityTracker = null
+
+                if (horizStepCount > 0) {
                     listener?.onTwoFingerHorizontalFinish()
                 }
 
                 val elapsed = System.currentTimeMillis() - touchStartTime
+                val totalDx = event.x - touchStartX
+                val totalDy = event.y - touchStartY
+                val distX = abs(totalDx)
+                val distY = abs(totalDy)
+                val tapThreshold = 15f * density * 0.55f
 
-                if (multiFingerNavEnabled && maxPointersInGesture >= 4 && elapsed < 850L) {
-                    hapticTick()
-                    listener?.onFourFingerHome()
-                } else if (multiFingerNavEnabled && maxPointersInGesture == 3 && elapsed < 850L) {
-                    hapticTick()
-                    listener?.onThreeFingerBack()
-                } else if (maxPointersInGesture <= 2) {
-                    val distX = abs(event.x - touchStartX)
-                    val distY = abs(event.y - touchStartY)
-                    val tapThreshold = 15f * density * 0.55f
+                if (!wasTwoFinger && isMoving) {
+                    listener?.onSingleFingerStrokeEnd(vx, totalDx, totalDy, elapsed)
+                }
 
-                    if (lockedButton == 0 && twoFingerAxis == AXIS_NONE && elapsed < 260 && distX < tapThreshold && distY < tapThreshold) {
-                        if (wasTwoFinger) {
-                            listener?.onTwoFingerTap()
-                        } else {
-                            listener?.onTap()
-                        }
+                if (lockedButton == 0 && twoFingerAxis == AXIS_NONE && elapsed < 260 && distX < tapThreshold && distY < tapThreshold) {
+                    if (wasTwoFinger) {
+                        listener?.onTwoFingerTap()
+                    } else {
+                        listener?.onTap()
                     }
                 }
 
                 isMoving = false
                 isTouching = false
                 twoFingerAxis = AXIS_NONE
+                horizStepCount = 0
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                if (horizSwitchStarted) {
-                    horizSwitchStarted = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+                if (horizStepCount > 0) {
                     listener?.onTwoFingerHorizontalFinish()
                 }
                 isMoving = false
                 isTouching = false
                 twoFingerAxis = AXIS_NONE
+                horizStepCount = 0
                 invalidate()
                 return true
             }

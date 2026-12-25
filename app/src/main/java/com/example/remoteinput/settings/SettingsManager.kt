@@ -37,15 +37,10 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(KEY_NATURAL_SCROLL, true)
         set(value) = prefs.edit().putBoolean(KEY_NATURAL_SCROLL, value).apply()
 
-    // Two-finger left/right swipe mode: true = switch apps (Alt+Tab), false = desktop/page Left/Right arrows (←/→)
+    // Default false: 2-finger left/right swipe flips tablet Desktop pages (sendSwipeFling); true = Alt+Tab app switch
     var twoFingerSwitchApps: Boolean
-        get() = prefs.getBoolean(KEY_TWO_FINGER_SWITCH_APPS, true)
+        get() = prefs.getBoolean(KEY_TWO_FINGER_SWITCH_APPS, false)
         set(value) = prefs.edit().putBoolean(KEY_TWO_FINGER_SWITCH_APPS, value).apply()
-
-    // Multi-finger tablet gestures: 3-finger Back & 4-finger Home
-    var multiFingerNavEnabled: Boolean
-        get() = prefs.getBoolean(KEY_MULTI_FINGER_NAV, true)
-        set(value) = prefs.edit().putBoolean(KEY_MULTI_FINGER_NAV, value).apply()
 
     var pointerSensitivity: Float
         get() = prefs.getFloat(KEY_SENSITIVITY, 1.4f)
@@ -82,8 +77,7 @@ class SettingsManager(context: Context) {
         private const val KEY_DEFAULT_LANDSCAPE = "default_landscape"
         private const val KEY_UU_REMOTE_CMD = "uu_remote_cmd_mode"
         private const val KEY_NATURAL_SCROLL = "mac_natural_scroll_v6"
-        private const val KEY_TWO_FINGER_SWITCH_APPS = "two_finger_switch_apps_v10"
-        private const val KEY_MULTI_FINGER_NAV = "multi_finger_nav_v10"
+        private const val KEY_TWO_FINGER_SWITCH_APPS = "two_finger_switch_apps_v11"
         private const val KEY_SENSITIVITY = "pointer_sensitivity"
         private const val KEY_ARROW_REPEAT_MS = "arrow_repeat_ms"
         private const val KEY_HAPTIC = "haptic_enabled"

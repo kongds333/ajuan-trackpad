@@ -42,6 +42,7 @@ import com.example.remoteinput.ui.LiquidBackdropDrawable
 import com.example.remoteinput.ui.LiquidGlassKit
 import com.example.remoteinput.ui.LiquidTopBarDrawable
 import com.example.remoteinput.ui.TrackpadView
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -73,7 +74,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var fullscreenTpButton: Button
     private lateinit var fullscreenKbButton: Button
     private lateinit var settingsButton: Button
-    private lateinit var exitButton: Button
     private lateinit var leftClickButton: TextView
     private lateinit var leftLockButton: TextView
     private lateinit var upKeyButton: TextView
@@ -89,8 +89,16 @@ class MainActivity : AppCompatActivity() {
     private var landscapeMode = LandscapeMode.SPLIT
     private var isPortrait = false
     private var softKeyboardShowing = false
-    // 0 = unlocked, 1 = left mouse button locked, 2 = right mouse button locked
+
+    // Smart Mouse Lock state:
+    // 0 = unlocked, 1 = left mouse button armed/locked, 2 = right mouse button armed/locked
+    // Deferred press: mouse button is only pressed on remote the instant trackpad movement starts,
+    // avoiding 400ms stationary long-press popups on tablet Home Screens!
     private var lockedMouseButton: Int = 0
+    private var lockEngagedOnRemote: Boolean = false
+    private var holdingLockButtonId: Int = 0
+    private var movedWhileHoldingLockBtn: Boolean = false
+
     private var settingsDialog: SettingsDialog? = null
     private var backdropDrawable: LiquidBackdropDrawable? = null
 
@@ -137,7 +145,6 @@ class MainActivity : AppCompatActivity() {
         fullscreenTpButton = findViewById(R.id.fullscreenTpButton)
         fullscreenKbButton = findViewById(R.id.fullscreenKbButton)
         settingsButton = findViewById(R.id.settingsButton)
-        exitButton = findViewById(R.id.exitButton)
         trackpadView = findViewById(R.id.trackpadView)
         keyboardView = findViewById(R.id.keyboardView)
         leftClickButton = findViewById(R.id.leftClickButton)
@@ -154,7 +161,6 @@ class MainActivity : AppCompatActivity() {
 
         trackpadView.sensitivity = settings.pointerSensitivity
         trackpadView.naturalScroll = settings.naturalScroll
-        trackpadView.multiFingerNavEnabled = settings.multiFingerNavEnabled
         trackpadView.hapticEnabled = settings.hapticEnabled
         keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
         keyboardView.hapticEnabled = settings.hapticEnabled
@@ -169,7 +175,6 @@ class MainActivity : AppCompatActivity() {
         setupSwapSideButton()
         setupFullscreenModeButtons()
         setupSettingsButton()
-        setupExitButton()
         setupHiddenInput()
 
         isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -215,17 +220,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun setMouseLockMode(newButton: Int) {
         val prev = lockedMouseButton
-        if (prev != 0 && prev != newButton) {
+        if (prev != 0 && lockEngagedOnRemote) {
             hidManager.sendMouseButton(prev, false)
         }
         lockedMouseButton = newButton
+        lockEngagedOnRemote = false
         trackpadView.lockedButton = newButton
-        if (newButton != 0) {
-            hidManager.sendMouseButton(newButton, true)
-        } else if (prev != 0) {
-            hidManager.sendMouseButton(prev, false)
-        }
         styleLockButtons(settings.currentTheme)
+    }
+
+    private fun ensureLockEngagedOnMove() {
+        if (lockedMouseButton != 0 && !lockEngagedOnRemote) {
+            lockEngagedOnRemote = true
+            hidManager.sendMouseButton(lockedMouseButton, true)
+        }
+        if (holdingLockButtonId != 0) {
+            movedWhileHoldingLockBtn = true
+        }
     }
 
     private fun styleSingleLockButton(tv: TextView, isLocked: Boolean, theme: AppTheme) {
@@ -273,9 +284,6 @@ class MainActivity : AppCompatActivity() {
             landscapeMode = LandscapeMode.SPLIT
             softKeyboardShowing = false
 
-            // Compact icon labels in narrow portrait bar
-            btnNavBack.text = "↩︎"
-            btnNavHome.text = "⌂"
             btnPhoneKbToggle.visibility = View.GONE
             btnNumpadToggle.visibility = View.GONE
             swapSideButton.visibility = View.GONE
@@ -284,8 +292,6 @@ class MainActivity : AppCompatActivity() {
             fullscreenKbButton.text = "键盘"
         } else {
             hideSoftKeyboard()
-            btnNavBack.text = "↩︎ 返回"
-            btnNavHome.text = "⌂ 桌面"
             btnPhoneKbToggle.visibility = View.VISIBLE
             btnNumpadToggle.visibility = View.VISIBLE
             mainContent.orientation = LinearLayout.HORIZONTAL
@@ -427,14 +433,13 @@ class MainActivity : AppCompatActivity() {
     private fun styleShortcutPill(
         btn: Button,
         theme: AppTheme,
-        active: Boolean = false,
-        isColorBlock: Boolean = false
+        active: Boolean = false
     ) {
         val density = resources.displayMetrics.density
-        val state = when {
-            active -> FrostedGlassDrawable.GlassState.ACTIVE_LOCKED
-            isColorBlock -> FrostedGlassDrawable.GlassState.COLOR_BLOCK
-            else -> FrostedGlassDrawable.GlassState.NORMAL
+        val state = if (active) {
+            FrostedGlassDrawable.GlassState.ACTIVE_LOCKED
+        } else {
+            FrostedGlassDrawable.GlassState.NORMAL
         }
         btn.background = FrostedGlassDrawable(
             theme = theme,
@@ -442,9 +447,8 @@ class MainActivity : AppCompatActivity() {
             density = density,
             state = state
         )
-        val useDarkInk = active || isColorBlock
-        btn.setTextColor(if (useDarkInk) theme.accentText else theme.keyText)
-        btn.paint.isFakeBoldText = useDarkInk
+        btn.setTextColor(if (active) theme.accentText else theme.keyText)
+        btn.paint.isFakeBoldText = active
     }
 
     private fun updateKeyboardModeButtons(theme: AppTheme = settings.currentTheme) {
@@ -473,9 +477,9 @@ class MainActivity : AppCompatActivity() {
 
         statusText.setTextColor(theme.textSecondary)
 
-        // Bold #66A9C9 color-block navigation pills + Midnight #0A0A0A frosted shortcut pills
-        styleShortcutPill(btnNavBack, theme, isColorBlock = true)
-        styleShortcutPill(btnNavHome, theme, isColorBlock = true)
+        // Uniform frosted pills for 返回 / 桌面 / 全选 / 复制 / 粘贴
+        styleShortcutPill(btnNavBack, theme)
+        styleShortcutPill(btnNavHome, theme)
         styleShortcutPill(btnSelectAll, theme)
         styleShortcutPill(btnCopy, theme)
         styleShortcutPill(btnPaste, theme)
@@ -485,7 +489,6 @@ class MainActivity : AppCompatActivity() {
         fullscreenTpButton.setTextColor(theme.accent)
         fullscreenKbButton.setTextColor(theme.accent)
         settingsButton.setTextColor(theme.accent)
-        exitButton.setTextColor(theme.textSecondary)
 
         // Bold color-block Left & Right mouse buttons framing Midnight inner locks & arrows
         styleBottomButton(leftClickButton, theme, pressed = false, isColorBlock = true)
@@ -564,6 +567,7 @@ class MainActivity : AppCompatActivity() {
             override fun onDisconnected() {
                 if (lockedMouseButton != 0) {
                     lockedMouseButton = 0
+                    lockEngagedOnRemote = false
                     trackpadView.lockedButton = 0
                     styleLockButtons(settings.currentTheme)
                 }
@@ -639,7 +643,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun bindGlassPillPressFeedback(btn: Button, isColorBlock: Boolean = false) {
+    private fun bindGlassPillPressFeedback(btn: Button) {
         btn.setOnTouchListener { _, event ->
             val theme = settings.currentTheme
             when (event.actionMasked) {
@@ -649,16 +653,12 @@ class MainActivity : AppCompatActivity() {
                         theme = theme,
                         cornerRadiusPx = 7f * density,
                         density = density,
-                        state = if (isColorBlock) {
-                            FrostedGlassDrawable.GlassState.COLOR_BLOCK_PRESSED
-                        } else {
-                            FrostedGlassDrawable.GlassState.PRESSED
-                        }
+                        state = FrostedGlassDrawable.GlassState.PRESSED
                     )
                     btn.setTextColor(theme.accentText)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    styleShortcutPill(btn, theme, active = false, isColorBlock = isColorBlock)
+                    styleShortcutPill(btn, theme, active = false)
                 }
             }
             false
@@ -666,8 +666,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupQuickShortcuts() {
-        bindGlassPillPressFeedback(btnNavBack, isColorBlock = true)
-        bindGlassPillPressFeedback(btnNavHome, isColorBlock = true)
+        bindGlassPillPressFeedback(btnNavBack)
+        bindGlassPillPressFeedback(btnNavHome)
         bindGlassPillPressFeedback(btnSelectAll)
         bindGlassPillPressFeedback(btnCopy)
         bindGlassPillPressFeedback(btnPaste)
@@ -685,6 +685,15 @@ class MainActivity : AppCompatActivity() {
             }
             if (lockedMouseButton != 0) setMouseLockMode(0)
             hidManager.sendSystemHome()
+        }
+        // Handy hidden shortcut: long-press "桌面" to quick-switch back to previous app (Alt+Tab)
+        btnNavHome.setOnLongClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            if (lockedMouseButton != 0) setMouseLockMode(0)
+            hidManager.sendKeyPress(CompactKeyboardView.HidKeyCodes.MOD_LALT, CompactKeyboardView.HidKeyCodes.KEY_TAB)
+            true
         }
         btnSelectAll.setOnClickListener { v ->
             if (lockedMouseButton != 0) setMouseLockMode(0)
@@ -740,6 +749,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTrackpad() {
         trackpadView.listener = object : TrackpadView.TrackpadListener {
             override fun onMove(dx: Int, dy: Int) {
+                ensureLockEngagedOnMove()
                 hidManager.sendMouseMove(dx, dy)
             }
 
@@ -755,18 +765,14 @@ class MainActivity : AppCompatActivity() {
                 hidManager.sendScroll(amount)
             }
 
-            override fun onTwoFingerHorizontalStep(dir: Int, isReverseOfInitial: Boolean) {
+            override fun onTwoFingerHorizontalStep(dir: Int, isReverseOfInitial: Boolean, stepIndex: Int) {
                 if (settings.twoFingerSwitchApps) {
                     hidManager.sendAppSwitchStep(reverse = isReverseOfInitial)
-                } else {
-                    // Desktop / page horizontal flip mode via Left/Right arrow keys
-                    val goNext = if (settings.naturalScroll) (dir < 0) else (dir > 0)
-                    val code = if (goNext) {
-                        CompactKeyboardView.HidKeyCodes.KEY_RIGHT
-                    } else {
-                        CompactKeyboardView.HidKeyCodes.KEY_LEFT
-                    }
-                    hidManager.sendKeyPress(0, code)
+                } else if (stepIndex == 0) {
+                    // Flip 1 tablet Home Screen page / photo page per two-finger horizontal swipe!
+                    if (lockedMouseButton != 0) setMouseLockMode(0)
+                    val fingerMovesLeft = if (settings.naturalScroll) (dir < 0) else (dir > 0)
+                    hidManager.sendSwipeFling(fingerMovesLeft = fingerMovesLeft)
                 }
             }
 
@@ -774,14 +780,19 @@ class MainActivity : AppCompatActivity() {
                 hidManager.finishAppSwitch()
             }
 
-            override fun onThreeFingerBack() {
-                if (lockedMouseButton != 0) setMouseLockMode(0)
-                hidManager.sendSystemBack()
-            }
-
-            override fun onFourFingerHome() {
-                if (lockedMouseButton != 0) setMouseLockMode(0)
-                hidManager.sendSystemHome()
+            override fun onSingleFingerStrokeEnd(vxPxPerSec: Float, totalDxPx: Float, totalDyPx: Float, elapsedMs: Long) {
+                // If Left-Lock is active (tap-locked, not physically held) and user flicks horizontally fast
+                // (e.g. swiping tablet Home Screen with 🔒 on!), auto-release at peak speed so the page flings!
+                val density = resources.displayMetrics.density
+                if (lockedMouseButton == 1 &&
+                    holdingLockButtonId == 0 &&
+                    elapsedMs < 230L &&
+                    abs(totalDxPx) > 55f * density &&
+                    abs(totalDxPx) > abs(totalDyPx) * 2.2f &&
+                    abs(vxPxPerSec) > 480f * density
+                ) {
+                    setMouseLockMode(0)
+                }
             }
         }
     }
@@ -833,6 +844,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    private fun bindDualModeLockButton(button: TextView, targetBtnId: Int) {
+        var wasAlreadyLockedOnDown = false
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (settings.hapticEnabled) {
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    wasAlreadyLockedOnDown = (lockedMouseButton == targetBtnId)
+                    if (wasAlreadyLockedOnDown) {
+                        // Second tap unlocks immediately
+                        holdingLockButtonId = 0
+                        movedWhileHoldingLockBtn = false
+                        setMouseLockMode(0)
+                    } else {
+                        // Arm immediately on ACTION_DOWN so both "点一下锁定" and "按住锁定划屏" work!
+                        holdingLockButtonId = targetBtnId
+                        movedWhileHoldingLockBtn = false
+                        setMouseLockMode(targetBtnId)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!wasAlreadyLockedOnDown && holdingLockButtonId == targetBtnId) {
+                        // If user physically held 🔒 while swiping with another finger, release on lift!
+                        if (movedWhileHoldingLockBtn) {
+                            setMouseLockMode(0)
+                        }
+                    }
+                    holdingLockButtonId = 0
+                    movedWhileHoldingLockBtn = false
+                }
+            }
+            true
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupBottomBarButtons() {
         leftClickButton.setOnTouchListener { v, event ->
             val theme = settings.currentTheme
@@ -858,22 +906,12 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        leftLockButton.setOnClickListener { v ->
-            if (settings.hapticEnabled) {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
-            setMouseLockMode(if (lockedMouseButton == 1) 0 else 1)
-        }
+        bindDualModeLockButton(leftLockButton, 1)
 
         bindArrowRepeatButton(upKeyButton, CompactKeyboardView.HidKeyCodes.KEY_UP)
         bindArrowRepeatButton(downKeyButton, CompactKeyboardView.HidKeyCodes.KEY_DOWN)
 
-        rightLockButton.setOnClickListener { v ->
-            if (settings.hapticEnabled) {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
-            setMouseLockMode(if (lockedMouseButton == 2) 0 else 2)
-        }
+        bindDualModeLockButton(rightLockButton, 2)
 
         rightClickButton.setOnTouchListener { v, event ->
             val theme = settings.currentTheme
@@ -979,10 +1017,6 @@ class MainActivity : AppCompatActivity() {
                     trackpadView.naturalScroll = natural
                 },
                 onTwoFingerSwitchAppsChanged = { _ -> },
-                onMultiFingerNavChanged = { enabled ->
-                    trackpadView.multiFingerNavEnabled = enabled
-                    trackpadView.invalidate()
-                },
                 onSensitivityChanged = { sens ->
                     trackpadView.sensitivity = sens
                 },
@@ -997,16 +1031,6 @@ class MainActivity : AppCompatActivity() {
             dialog.setOnDismissListener { settingsDialog = null }
             settingsDialog = dialog
             dialog.show()
-        }
-    }
-
-    private fun setupExitButton() {
-        exitButton.setOnClickListener {
-            hidManager.finishAppSwitch()
-            if (lockedMouseButton != 0) {
-                setMouseLockMode(0)
-            }
-            finishAffinity()
         }
     }
 
