@@ -7,7 +7,7 @@
     android:background="@color/background_dark"
     android:fitsSystemWindows="true">
 
-    <!-- Status bar -->
+    <!-- Top bar -->
     <FrameLayout
         android:id="@+id/statusBar"
         android:layout_width="match_parent"
@@ -20,19 +20,76 @@
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
-            <!-- Left-side button: Exit -->
+            <!-- Exit button -->
             <Button
                 android:id="@+id/exitButton"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="2dp"
                 android:text="退出"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:minWidth="0dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp" />
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp" />
+
+            <!-- Quick Mac Shortcuts: Select All / Copy / Paste -->
+            <LinearLayout
+                android:id="@+id/quickShortcutBar"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginStart="2dp">
+
+                <Button
+                    android:id="@+id/btnSelectAll"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="3dp"
+                    android:text="全选"
+                    android:textColor="@color/key_text"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btnCopy"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="3dp"
+                    android:text="复制"
+                    android:textColor="@color/key_text"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btnPaste"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:text="粘贴"
+                    android:textColor="@color/key_text"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp" />
+            </LinearLayout>
 
             <!-- Centered status: dot + text (clickable to connect) -->
             <LinearLayout
@@ -57,7 +114,7 @@
                     android:id="@+id/statusText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="5dp"
                     android:text="@string/not_connected"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
@@ -65,52 +122,65 @@
                     android:ellipsize="end" />
             </LinearLayout>
 
-            <!-- Right-side buttons -->
+            <!-- Right-side mode & settings buttons -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
-                <!-- Quick swap left/right in landscape -->
+                <!-- Quick swap left/right in landscape split view -->
                 <Button
                     android:id="@+id/swapSideButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="38dp"
                     android:text="互换"
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
-                <!-- Fullscreen KB/Split toggle (landscape) or Soft KB toggle (portrait) -->
+                <!-- Fullscreen Trackpad toggle (landscape) -->
+                <Button
+                    android:id="@+id/fullscreenTpButton"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:text="全屏触控"
+                    android:textColor="@color/accent"
+                    android:textSize="12sp"
+                    android:minWidth="0dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
+
+                <!-- Fullscreen Keyboard toggle (landscape) or Soft KB toggle (portrait) -->
                 <Button
                     android:id="@+id/fullscreenKbButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:text="全屏"
+                    android:layout_height="38dp"
+                    android:text="全屏键盘"
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
                 <!-- Settings button -->
                 <Button
                     android:id="@+id/settingsButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="4dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="2dp"
                     android:text="设置"
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
@@ -124,25 +194,42 @@
         android:orientation="horizontal"
         android:padding="4dp">
 
-        <!-- Trackpad area (Left by default) -->
-        <FrameLayout
+        <!-- Trackpad module (Left wheel + Trackpad + Bottom L/R buttons) -->
+        <LinearLayout
             android:id="@+id/trackpadContainer"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_marginEnd="4dp">
+            android:layout_marginEnd="4dp"
+            android:orientation="vertical">
 
-            <com.example.remoteinput.ui.TrackpadView
-                android:id="@+id/trackpadView"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
 
-            <!-- Mouse buttons row at bottom of trackpad -->
+                <!-- Dedicated Left Scroll Wheel -->
+                <com.example.remoteinput.ui.ScrollWheelView
+                    android:id="@+id/scrollWheelView"
+                    android:layout_width="34dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp" />
+
+                <!-- Main Trackpad -->
+                <com.example.remoteinput.ui.TrackpadView
+                    android:id="@+id/trackpadView"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <!-- Mouse buttons row cleanly below trackpad -->
             <LinearLayout
                 android:id="@+id/mouseButtons"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_gravity="bottom"
+                android:layout_height="42dp"
+                android:layout_marginTop="4dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -150,7 +237,7 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="1dp"
+                    android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_click"
                     android:textColor="@color/text_secondary"
@@ -162,14 +249,14 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="1dp"
+                    android:layout_marginStart="2dp"
                     android:gravity="center"
                     android:text="@string/right_click"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:background="@color/key_bg" />
             </LinearLayout>
-        </FrameLayout>
+        </LinearLayout>
 
         <!-- Mac Keyboard area (Right by default) -->
         <com.example.remoteinput.ui.CompactKeyboardView

@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -33,7 +34,9 @@ import com.example.remoteinput.settings.SettingsDialog
 import com.example.remoteinput.settings.SettingsManager
 import com.example.remoteinput.ui.CompactKeyboardView
 import com.example.remoteinput.ui.HidKeyMapper
+import com.example.remoteinput.ui.ScrollWheelView
 import com.example.remoteinput.ui.TrackpadView
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,26 +44,37 @@ class MainActivity : AppCompatActivity() {
         private const val PERMISSION_REQUEST_CODE = 100
     }
 
+    private enum class LandscapeMode {
+        SPLIT,
+        FULL_TRACKPAD,
+        FULL_KEYBOARD
+    }
+
     private lateinit var hidManager: BluetoothHidManager
     private lateinit var settings: SettingsManager
+    private lateinit var scrollWheelView: ScrollWheelView
     private lateinit var trackpadView: TrackpadView
     private lateinit var keyboardView: CompactKeyboardView
     private lateinit var statusContainer: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var statusDot: View
+    private lateinit var btnSelectAll: Button
+    private lateinit var btnCopy: Button
+    private lateinit var btnPaste: Button
     private lateinit var swapSideButton: Button
+    private lateinit var fullscreenTpButton: Button
     private lateinit var fullscreenKbButton: Button
     private lateinit var settingsButton: Button
     private lateinit var exitButton: Button
     private lateinit var leftClickButton: TextView
     private lateinit var rightClickButton: TextView
-    private lateinit var trackpadContainer: FrameLayout
+    private lateinit var trackpadContainer: LinearLayout
     private lateinit var mainContent: LinearLayout
     private lateinit var hiddenInput: EditText
     private lateinit var rootLayout: LinearLayout
     private lateinit var statusBar: FrameLayout
 
-    private var keyboardFullscreen = false
+    private var landscapeMode = LandscapeMode.SPLIT
     private var isPortrait = false
     private var softKeyboardShowing = false
     private var settingsDialog: SettingsDialog? = null
@@ -68,20 +82,32 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        settings = SettingsManager(this)
+
+        // Apply default startup orientation before laying out views
+        if (settings.defaultLandscape) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+
         hideSystemUI()
         setContentView(R.layout.activity_main)
-
-        settings = SettingsManager(this)
 
         rootLayout = findViewById(R.id.rootLayout)
         statusBar = findViewById(R.id.statusBar)
         statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
         statusDot = findViewById(R.id.statusDot)
+        btnSelectAll = findViewById(R.id.btnSelectAll)
+        btnCopy = findViewById(R.id.btnCopy)
+        btnPaste = findViewById(R.id.btnPaste)
         swapSideButton = findViewById(R.id.swapSideButton)
+        fullscreenTpButton = findViewById(R.id.fullscreenTpButton)
         fullscreenKbButton = findViewById(R.id.fullscreenKbButton)
         settingsButton = findViewById(R.id.settingsButton)
         exitButton = findViewById(R.id.exitButton)
+        scrollWheelView = findViewById(R.id.scrollWheelView)
         trackpadView = findViewById(R.id.trackpadView)
         keyboardView = findViewById(R.id.keyboardView)
         leftClickButton = findViewById(R.id.leftClickButton)
@@ -92,19 +118,17 @@ class MainActivity : AppCompatActivity() {
 
         hidManager = BluetoothHidManager.getInstance(this)
 
-        // Apply persisted functional preferences
-        trackpadView.sensitivity = settings.pointerSensitivity
-        trackpadView.naturalScroll = settings.naturalScroll
-        keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
-        keyboardView.hapticEnabled = settings.hapticEnabled
+        // Sync persisted preferences
+        syncViewPreferences()
         applyKeepScreenOn(settings.keepScreenOn)
 
-        setupTrackpad()
+        setupTrackpadAndWheel()
         setupKeyboard()
         setupMouseButtons()
+        setupQuickShortcuts()
         setupStatusBarClick()
         setupSwapSideButton()
-        setupFullscreenKbButton()
+        setupFullscreenModeButtons()
         setupSettingsButton()
         setupExitButton()
         setupHiddenInput()
@@ -116,6 +140,22 @@ class MainActivity : AppCompatActivity() {
         if (checkPermissions()) {
             initBluetooth()
         }
+    }
+
+    private fun syncViewPreferences() {
+        trackpadView.sensitivity = settings.pointerSensitivity
+        trackpadView.scrollSpeedMultiplier = settings.scrollSpeed
+        trackpadView.naturalScroll = settings.naturalScroll
+        trackpadView.doubleTapDragEnabled = settings.doubleTapDrag
+        trackpadView.hapticEnabled = settings.hapticEnabled
+
+        scrollWheelView.visibility = if (settings.showScrollWheel) View.VISIBLE else View.GONE
+        scrollWheelView.scrollSpeedMultiplier = settings.scrollSpeed
+        scrollWheelView.naturalScroll = settings.naturalScroll
+        scrollWheelView.hapticEnabled = settings.hapticEnabled
+
+        keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
+        keyboardView.hapticEnabled = settings.hapticEnabled
     }
 
     override fun onResume() {
@@ -156,25 +196,74 @@ class MainActivity : AppCompatActivity() {
             tpParams.marginStart = 0
             trackpadContainer.layoutParams = tpParams
 
-            keyboardFullscreen = false
+            landscapeMode = LandscapeMode.SPLIT
             softKeyboardShowing = false
 
             swapSideButton.visibility = View.GONE
+            fullscreenTpButton.visibility = View.GONE
             fullscreenKbButton.visibility = View.VISIBLE
             fullscreenKbButton.text = "键盘"
         } else {
             hideSoftKeyboard()
-            keyboardView.visibility = View.VISIBLE
-            trackpadContainer.visibility = View.VISIBLE
             mainContent.orientation = LinearLayout.HORIZONTAL
-
-            applyTrackpadPosition()
-
-            swapSideButton.visibility = View.VISIBLE
-            fullscreenKbButton.visibility = View.VISIBLE
-            fullscreenKbButton.text = "全屏"
-            keyboardFullscreen = false
             softKeyboardShowing = false
+            applyLandscapeMode()
+        }
+    }
+
+    private fun applyLandscapeMode() {
+        if (isPortrait) return
+
+        when (landscapeMode) {
+            LandscapeMode.SPLIT -> {
+                trackpadContainer.visibility = View.VISIBLE
+                keyboardView.visibility = View.VISIBLE
+                applyTrackpadPosition()
+
+                swapSideButton.visibility = View.VISIBLE
+                fullscreenTpButton.visibility = View.VISIBLE
+                fullscreenKbButton.visibility = View.VISIBLE
+                fullscreenTpButton.text = "全屏触控"
+                fullscreenKbButton.text = "全屏键盘"
+            }
+
+            LandscapeMode.FULL_TRACKPAD -> {
+                keyboardView.visibility = View.GONE
+                trackpadContainer.visibility = View.VISIBLE
+
+                val tpParams = trackpadContainer.layoutParams as LinearLayout.LayoutParams
+                tpParams.width = 0
+                tpParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+                tpParams.weight = 1f
+                tpParams.marginEnd = 0
+                tpParams.marginStart = 0
+                trackpadContainer.layoutParams = tpParams
+
+                swapSideButton.visibility = View.GONE
+                fullscreenTpButton.visibility = View.VISIBLE
+                fullscreenKbButton.visibility = View.VISIBLE
+                fullscreenTpButton.text = "分屏"
+                fullscreenKbButton.text = "全屏键盘"
+            }
+
+            LandscapeMode.FULL_KEYBOARD -> {
+                trackpadContainer.visibility = View.GONE
+                keyboardView.visibility = View.VISIBLE
+
+                val kbParams = keyboardView.layoutParams as LinearLayout.LayoutParams
+                kbParams.width = 0
+                kbParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+                kbParams.weight = 1f
+                kbParams.marginEnd = 0
+                kbParams.marginStart = 0
+                keyboardView.layoutParams = kbParams
+
+                swapSideButton.visibility = View.GONE
+                fullscreenTpButton.visibility = View.VISIBLE
+                fullscreenKbButton.visibility = View.VISIBLE
+                fullscreenTpButton.text = "全屏触控"
+                fullscreenKbButton.text = "分屏"
+            }
         }
     }
 
@@ -221,6 +310,18 @@ class MainActivity : AppCompatActivity() {
         trackpadContainer.layoutParams = tpParams
     }
 
+    private fun styleShortcutPill(btn: Button, theme: AppTheme) {
+        val density = resources.displayMetrics.density
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 6f * density
+            setColor(theme.keyBg)
+            setStroke((1f * density).toInt().coerceAtLeast(1), theme.trackpadBorder)
+        }
+        btn.background = bg
+        btn.setTextColor(theme.keyText)
+    }
+
     private fun applyTheme(theme: AppTheme) {
         rootLayout.setBackgroundColor(theme.background)
         statusBar.setBackgroundColor(theme.surface)
@@ -228,7 +329,12 @@ class MainActivity : AppCompatActivity() {
 
         statusText.setTextColor(theme.textSecondary)
 
+        styleShortcutPill(btnSelectAll, theme)
+        styleShortcutPill(btnCopy, theme)
+        styleShortcutPill(btnPaste, theme)
+
         swapSideButton.setTextColor(theme.accent)
+        fullscreenTpButton.setTextColor(theme.accent)
         fullscreenKbButton.setTextColor(theme.accent)
         settingsButton.setTextColor(theme.accent)
         exitButton.setTextColor(theme.textSecondary)
@@ -238,6 +344,7 @@ class MainActivity : AppCompatActivity() {
         rightClickButton.setBackgroundColor(theme.keyBg)
         rightClickButton.setTextColor(theme.textSecondary)
 
+        scrollWheelView.applyTheme(theme)
         trackpadView.applyTheme(theme)
         keyboardView.applyTheme(theme)
 
@@ -315,7 +422,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onAppRegistered() {
-                statusText.text = "蓝牙就绪 — 点击此处连接"
+                statusText.text = "蓝牙就绪 — 点此连接"
             }
 
             override fun onError(message: String) {
@@ -353,6 +460,30 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun sendMacCmdShortcut(keyCode: Int, view: View) {
+        if (settings.hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        val cmdMod = if (settings.uuRemoteCmdMode) {
+            CompactKeyboardView.HidKeyCodes.MOD_RCTRL
+        } else {
+            CompactKeyboardView.HidKeyCodes.MOD_LGUI
+        }
+        hidManager.sendKeyPress(cmdMod, keyCode)
+    }
+
+    private fun setupQuickShortcuts() {
+        btnSelectAll.setOnClickListener { v ->
+            sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_A, v)
+        }
+        btnCopy.setOnClickListener { v ->
+            sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_C, v)
+        }
+        btnPaste.setOnClickListener { v ->
+            sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_V, v)
+        }
+    }
+
     private fun setupStatusBarClick() {
         statusContainer.setOnClickListener {
             if (!hidManager.isConnected) {
@@ -365,7 +496,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSwapSideButton() {
         swapSideButton.setOnClickListener {
-            if (!isPortrait && !keyboardFullscreen) {
+            if (!isPortrait && landscapeMode == LandscapeMode.SPLIT) {
                 settings.trackpadOnLeft = !settings.trackpadOnLeft
                 applyTrackpadPosition()
                 val tip = if (settings.trackpadOnLeft) "已切换：左触控板 · 右键盘" else "已切换：左键盘 · 右触控板"
@@ -374,7 +505,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupTrackpad() {
+    private fun dispatchScroll(amount: Int) {
+        if (amount == 0) return
+        if (settings.scrollArrowFallback) {
+            // Arrow fallback: positive wheel = scroll UP -> Up Arrow; negative wheel = scroll DOWN -> Down Arrow
+            val keyCode = if (amount > 0) {
+                CompactKeyboardView.HidKeyCodes.KEY_UP
+            } else {
+                CompactKeyboardView.HidKeyCodes.KEY_DOWN
+            }
+            val count = abs(amount).coerceAtMost(4)
+            repeat(count) {
+                hidManager.sendKeyPress(0, keyCode)
+            }
+        } else {
+            hidManager.sendScroll(amount)
+        }
+    }
+
+    private fun setupTrackpadAndWheel() {
         trackpadView.listener = object : TrackpadView.TrackpadListener {
             override fun onMove(dx: Int, dy: Int) {
                 hidManager.sendMouseMove(dx, dy)
@@ -389,7 +538,20 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onScroll(amount: Int) {
-                hidManager.sendScroll(amount)
+                dispatchScroll(amount)
+            }
+
+            override fun onDragStateChanged(dragging: Boolean) {
+                hidManager.sendMouseButton(1, dragging)
+                leftClickButton.setBackgroundColor(
+                    if (dragging) settings.currentTheme.keyPressed else settings.currentTheme.keyBg
+                )
+            }
+        }
+
+        scrollWheelView.listener = object : ScrollWheelView.WheelListener {
+            override fun onWheelScroll(steps: Int) {
+                dispatchScroll(steps)
             }
         }
     }
@@ -449,30 +611,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupFullscreenKbButton() {
+    private fun setupFullscreenModeButtons() {
+        fullscreenTpButton.setOnClickListener {
+            if (!isPortrait) {
+                landscapeMode = if (landscapeMode == LandscapeMode.FULL_TRACKPAD) {
+                    LandscapeMode.SPLIT
+                } else {
+                    LandscapeMode.FULL_TRACKPAD
+                }
+                applyLandscapeMode()
+            }
+        }
+
         fullscreenKbButton.setOnClickListener {
             if (isPortrait) {
                 toggleSoftKeyboard()
             } else {
-                keyboardFullscreen = !keyboardFullscreen
-
-                val kbParams = keyboardView.layoutParams as LinearLayout.LayoutParams
-
-                if (keyboardFullscreen) {
-                    kbParams.weight = 1f
-                    kbParams.marginEnd = 0
-                    kbParams.marginStart = 0
-                    trackpadContainer.visibility = View.GONE
-                    swapSideButton.visibility = View.GONE
-                    fullscreenKbButton.text = "分屏"
+                landscapeMode = if (landscapeMode == LandscapeMode.FULL_KEYBOARD) {
+                    LandscapeMode.SPLIT
                 } else {
-                    trackpadContainer.visibility = View.VISIBLE
-                    swapSideButton.visibility = View.VISIBLE
-                    applyTrackpadPosition()
-                    fullscreenKbButton.text = "全屏"
+                    LandscapeMode.FULL_KEYBOARD
                 }
-
-                keyboardView.layoutParams = kbParams
+                applyLandscapeMode()
             }
         }
     }
@@ -498,8 +658,15 @@ class MainActivity : AppCompatActivity() {
                     applyTheme(theme)
                 },
                 onTrackpadPositionChanged = { _ ->
-                    if (!isPortrait && !keyboardFullscreen) {
+                    if (!isPortrait && landscapeMode == LandscapeMode.SPLIT) {
                         applyTrackpadPosition()
+                    }
+                },
+                onDefaultLandscapeChanged = { defaultLand ->
+                    requestedOrientation = if (defaultLand) {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_FULL_USER
                     }
                 },
                 onOrientationChanged = { portrait ->
@@ -508,7 +675,7 @@ class MainActivity : AppCompatActivity() {
                     requestedOrientation = if (portrait) {
                         ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     } else {
-                        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     }
                 },
                 onUuModeChanged = { enabled ->
@@ -517,11 +684,25 @@ class MainActivity : AppCompatActivity() {
                 onSensitivityChanged = { sens ->
                     trackpadView.sensitivity = sens
                 },
+                onScrollSpeedChanged = { spd ->
+                    trackpadView.scrollSpeedMultiplier = spd
+                    scrollWheelView.scrollSpeedMultiplier = spd
+                },
                 onNaturalScrollChanged = { natural ->
                     trackpadView.naturalScroll = natural
+                    scrollWheelView.naturalScroll = natural
+                },
+                onShowScrollWheelChanged = { show ->
+                    scrollWheelView.visibility = if (show) View.VISIBLE else View.GONE
+                },
+                onScrollArrowFallbackChanged = { _ -> },
+                onDoubleTapDragChanged = { enabled ->
+                    trackpadView.doubleTapDragEnabled = enabled
                 },
                 onHapticChanged = { enabled ->
                     keyboardView.hapticEnabled = enabled
+                    trackpadView.hapticEnabled = enabled
+                    scrollWheelView.hapticEnabled = enabled
                 },
                 onKeepScreenOnChanged = { keepOn ->
                     applyKeepScreenOn(keepOn)
@@ -659,6 +840,11 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (isPortrait && softKeyboardShowing) {
             hideSoftKeyboard()
+            return
+        }
+        if (!isPortrait && landscapeMode != LandscapeMode.SPLIT) {
+            landscapeMode = LandscapeMode.SPLIT
+            applyLandscapeMode()
             return
         }
         @Suppress("DEPRECATION")

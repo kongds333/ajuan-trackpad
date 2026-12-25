@@ -21,10 +21,15 @@ class SettingsDialog(
     private val onMakeDiscoverable: () -> Unit,
     private val onThemeChanged: (AppTheme) -> Unit,
     private val onTrackpadPositionChanged: (Boolean) -> Unit,
+    private val onDefaultLandscapeChanged: (Boolean) -> Unit,
     private val onOrientationChanged: (Boolean) -> Unit,
     private val onUuModeChanged: (Boolean) -> Unit,
     private val onSensitivityChanged: (Float) -> Unit,
+    private val onScrollSpeedChanged: (Float) -> Unit,
     private val onNaturalScrollChanged: (Boolean) -> Unit,
+    private val onShowScrollWheelChanged: (Boolean) -> Unit,
+    private val onScrollArrowFallbackChanged: (Boolean) -> Unit,
+    private val onDoubleTapDragChanged: (Boolean) -> Unit,
     private val onHapticChanged: (Boolean) -> Unit,
     private val onKeepScreenOnChanged: (Boolean) -> Unit
 ) : Dialog(context) {
@@ -59,7 +64,7 @@ class SettingsDialog(
 
         // Title
         container.addView(TextView(context).apply {
-            text = "设置"
+            text = "阿卷触控板 · 设置"
             textSize = 18f
             setTextColor(theme.keyText)
             setPadding(0, 0, 0, dp(10))
@@ -89,16 +94,56 @@ class SettingsDialog(
         container.addView(makeDivider())
 
         // --- Mac & Trackpad section ---
-        container.addView(makeSectionLabel("MAC 键盘与触控板", theme))
+        container.addView(makeSectionLabel("MAC 快捷键与滚轮滑屏", theme))
 
         container.addView(makeToggleRow(
-            "UU 远程模式（⌘ 发送右 Ctrl）",
-            "连鸿蒙平板用 UU 远程控 Mac 请开启（防平板拦截 ⌘）；蓝牙直连 Mac 时请关闭以发送原生 ⌘",
+            "UU 远程模式（⌘ 与顶栏复制粘贴发右 Ctrl）",
+            "连鸿蒙平板用 UU 远程控 Mac 请开启（防拦截）；蓝牙直连 Mac 请关闭以发送原生 ⌘",
             settings.uuRemoteCmdMode,
             theme
         ) { checked ->
             settings.uuRemoteCmdMode = checked
             onUuModeChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "显示触控板左侧独立滚轮条",
+            "在触控板最左侧显示专属滑轮条，单指上下搓动即可顺滑滚屏（带齿轮刻度震动）",
+            settings.showScrollWheel,
+            theme
+        ) { checked ->
+            settings.showScrollWheel = checked
+            onShowScrollWheelChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "滚轮兼容模式（改发 ↑/↓ 方向键）",
+            "若鸿蒙平板/远程软件不响应蓝牙鼠标滚轮信号，开启此项可将双指滑屏与左侧滚轮转为上下方向键滚动",
+            settings.scrollArrowFallback,
+            theme
+        ) { checked ->
+            settings.scrollArrowFallback = checked
+            onScrollArrowFallbackChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "反转滑屏滚动方向",
+            "切换双指上下滑屏与左侧滚轮的滚动方向（适配 Mac 自然滚动习惯）",
+            settings.naturalScroll,
+            theme
+        ) { checked ->
+            settings.naturalScroll = checked
+            onNaturalScrollChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "单指双击按住拖拽",
+            "在触控板上快速点两下第二下不松手即可拖动窗口或框选文字",
+            settings.doubleTapDrag,
+            theme
+        ) { checked ->
+            settings.doubleTapDrag = checked
+            onDoubleTapDragChanged(checked)
         })
 
         // Pointer sensitivity slider (0.4x .. 3.0x)
@@ -110,8 +155,8 @@ class SettingsDialog(
         }
         container.addView(sensTitle)
 
-        val seekBar = SeekBar(context).apply {
-            max = 26 // 0 -> 0.4x, 26 -> 3.0x
+        val sensSeekBar = SeekBar(context).apply {
+            max = 26
             progress = ((settings.pointerSensitivity - 0.4f) * 10f).toInt().coerceIn(0, 26)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
@@ -124,25 +169,59 @@ class SettingsDialog(
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        container.addView(seekBar)
+        container.addView(sensSeekBar)
 
-        container.addView(makeToggleRow(
-            "反转双指滚动方向",
-            "切换双指上下滑动时的滚轮滚动方向（适配 Mac 自然滚动）",
-            settings.naturalScroll,
-            theme
-        ) { checked ->
-            settings.naturalScroll = checked
-            onNaturalScrollChanged(checked)
-        })
+        // Scroll speed slider (0.4x .. 3.0x)
+        val scrollTitle = TextView(context).apply {
+            text = String.format(Locale.US, "双指滑屏与左侧滚轮速度：%.1fx", settings.scrollSpeed)
+            textSize = 14f
+            setTextColor(theme.keyText)
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        container.addView(scrollTitle)
+
+        val scrollSeekBar = SeekBar(context).apply {
+            max = 26
+            progress = ((settings.scrollSpeed - 0.4f) * 10f).toInt().coerceIn(0, 26)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val value = 0.4f + p * 0.1f
+                    scrollTitle.text = String.format(Locale.US, "双指滑屏与左侧滚轮速度：%.1fx", value)
+                    settings.scrollSpeed = value
+                    onScrollSpeedChanged(value)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        container.addView(scrollSeekBar)
 
         container.addView(makeDivider())
 
-        // --- Layout & Feedback section ---
-        container.addView(makeSectionLabel("界面与操作体验", theme))
+        // --- Layout & Orientation section ---
+        container.addView(makeSectionLabel("屏幕方向与界面布局", theme))
 
         container.addView(makeToggleRow(
-            "触控板放在左侧（横屏）",
+            "启动默认进入横屏",
+            "打开软件时自动强制锁定横屏模式（无需关闭手机系统方向锁定）",
+            settings.defaultLandscape,
+            theme
+        ) { checked ->
+            settings.defaultLandscape = checked
+            onDefaultLandscapeChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "当前切换为竖屏模式",
+            "临时切换为竖屏大触控板（可调出手机系统输入法）",
+            isPortrait,
+            theme
+        ) { checked ->
+            onOrientationChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "触控板放在左侧（横屏分屏）",
             "开启为左触控板 + 右键盘；关闭为左键盘 + 右触控板",
             settings.trackpadOnLeft,
             theme
@@ -152,17 +231,8 @@ class SettingsDialog(
         })
 
         container.addView(makeToggleRow(
-            "竖屏纯触控板模式",
-            "切换为竖屏大触控板（可调出手机系统输入法）",
-            isPortrait,
-            theme
-        ) { checked ->
-            onOrientationChanged(checked)
-        })
-
-        container.addView(makeToggleRow(
-            "按键震动反馈",
-            "点击虚拟键盘与鼠标左右键时提供轻微马达震动",
+            "按键与滚轮震动反馈",
+            "点击键盘、快捷键、滚轮刻度与左右键时提供马达震动",
             settings.hapticEnabled,
             theme
         ) { checked ->
@@ -275,7 +345,7 @@ class SettingsDialog(
 
         window?.apply {
             setLayout(
-                (context.resources.displayMetrics.widthPixels * 0.82).toInt(),
+                (context.resources.displayMetrics.widthPixels * 0.84).toInt(),
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
             setBackgroundDrawableResource(android.R.color.transparent)
