@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background_dark">#FF05070C</color>
-    <color name="surface_dark">#B80A0F1A</color>
-    <color name="trackpad_bg">#660D1524</color>
-    <color name="trackpad_border">#45A8CAFF</color>
-    <color name="key_bg">#28C8DCFF</color>
-    <color name="key_pressed">#663B82F6</color>
-    <color name="key_text">#FFF0F5FF</color>
-    <color name="accent">#FF4D94FF</color>
-    <color name="accent_dim">#FF2B6CB0</color>
-    <color name="status_connected">#FF38D399</color>
-    <color name="status_disconnected">#FFFF5A6E</color>
-    <color name="white">#FFFFFFFF</color>
-    <color name="text_secondary">#FF8DA2C0</color>
-    <color name="ic_launcher_background">#FF05070C</color>
+    <color name="background_dark">#FF0A0A0A</color>
+    <color name="surface_dark">#D80D1114</color>
+    <color name="trackpad_bg">#660E161C</color>
+    <color name="trackpad_border">#2466A9C9</color>
+    <color name="key_bg">#8811181F</color>
+    <color name="key_pressed">#CC66A9C9</color>
+    <color name="key_text">#FF8EC3DC</color>
+    <color name="accent">#FF66A9C9</color>
+    <color name="accent_dim">#FF4B89A8</color>
+    <color name="status_connected">#FF4FB39B</color>
+    <color name="status_disconnected">#FFD96B78</color>
+    <color name="white">#FF9AC7DD</color>
+    <color name="text_secondary">#FF5A869C</color>
+    <color name="ic_launcher_background">#FF0A0A0A</color>
 </resources>

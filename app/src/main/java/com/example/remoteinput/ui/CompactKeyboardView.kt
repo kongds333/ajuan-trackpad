@@ -595,20 +595,19 @@ class CompactKeyboardView @JvmOverloads constructor(
 
     private data class RowGlassShaders(
         val normalFill: LinearGradient,
-        val funcFill: LinearGradient,
+        val modFill: LinearGradient,
+        val colorBlockFill: LinearGradient,
         val pressedFill: LinearGradient,
         val activeFill: LinearGradient,
         val normalRim: LinearGradient,
-        val accentRim: LinearGradient,
-        val pressedRim: LinearGradient,
-        val meniscus: LinearGradient
+        val colorBlockRim: LinearGradient,
+        val activeRim: LinearGradient
     )
 
     private data class KeyRect(
         val key: Key,
         val rect: RectF,
         val shadowRect: RectF,
-        val meniscusRect: RectF,
         val hitRect: RectF,
         val rowHeight: Float,
         val rowIndex: Int
@@ -616,7 +615,7 @@ class CompactKeyboardView @JvmOverloads constructor(
 
     private val keyRects = mutableListOf<KeyRect>()
     private val rowShaders = mutableListOf<RowGlassShaders>()
-    private var currentTheme: AppTheme = AppTheme.LIQUID_GLASS
+    private var currentTheme: AppTheme = AppTheme.STREAM_STONE
 
     private val density = resources.displayMetrics.density
     private val fullKeyPadding = 2.0f * density
@@ -628,8 +627,9 @@ class CompactKeyboardView @JvmOverloads constructor(
     private val phoneKeyRadius = 7.8f * density
     private val numpadKeyRadius = 9.0f * density
 
+    // Feather-light shadow (alpha 18 instead of 105)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(105, 0, 0, 0)
+        color = Color.argb(18, 0, 0, 0)
         style = Paint.Style.FILL
     }
 
@@ -640,17 +640,18 @@ class CompactKeyboardView @JvmOverloads constructor(
     private val frostGrainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         shader = LiquidGlassKit.frostNoiseShader
-        alpha = 210
+        alpha = 185
     }
 
+    // Whisper-thin single border (0.55dp instead of heavy double border)
     private val rimStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.0f * density
+        strokeWidth = 0.55f * density
     }
 
-    private val meniscusStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val activeRimStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 0.85f * density
+        strokeWidth = 1.15f * density
     }
 
     private val keyTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -663,8 +664,20 @@ class CompactKeyboardView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
 
+    // Dark ink text paint (#0A0A0A) used on bold #66A9C9 color-block keys & armed/pressed keys
+    private val blockTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#0A0A0A")
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
+
+    private val blockSubTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#142834")
+        textAlign = Paint.Align.CENTER
+    }
+
     private val capsDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#38E06C") // Luminous MacBook Caps Lock green LED
+        color = Color.parseColor("#42C88A")
         style = Paint.Style.FILL
     }
 
@@ -672,6 +685,8 @@ class CompactKeyboardView @JvmOverloads constructor(
         currentTheme = theme
         keyTextPaint.color = theme.keyText
         subTextPaint.color = theme.textSecondary
+        blockTextPaint.color = theme.accentText
+        blockSubTextPaint.color = LiquidGlassKit.withAlpha(theme.accentText, 195)
         layoutKeys()
         invalidate()
     }
@@ -693,110 +708,153 @@ class CompactKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun isBoldColorBlockKey(key: Key): Boolean {
+        if (key.keyCode == HidKeyCodes.KEY_ESCAPE ||
+            key.keyCode == HidKeyCodes.KEY_ENTER ||
+            key.keyCode == HidKeyCodes.KEY_BACKSPACE
+        ) {
+            return true
+        }
+        if (key.role == KeyRole.LCMD || key.role == KeyRole.RCMD) {
+            return true
+        }
+        if (key.role == KeyRole.PHONE_TO_SYM1 || key.role == KeyRole.PHONE_TO_ABC) {
+            return true
+        }
+        if (layoutMode == LayoutMode.NUMPAD &&
+            key.keyCode == HidKeyCodes.KEY_EQUAL &&
+            key.fixedModifier == 0
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun isModTintKey(key: Key): Boolean {
+        if (key.isFunctionalTint || key.isModifierOrToggle) return true
+        return when (layoutMode) {
+            LayoutMode.MAC_FULL -> {
+                key.keyCode == HidKeyCodes.KEY_TAB ||
+                key.keyCode == HidKeyCodes.KEY_DELETE ||
+                key.keyCode in HidKeyCodes.KEY_F1..HidKeyCodes.KEY_F12 ||
+                key.keyCode in HidKeyCodes.KEY_RIGHT..HidKeyCodes.KEY_UP
+            }
+            LayoutMode.NUMPAD -> {
+                key.keyCode == HidKeyCodes.KEY_SLASH ||
+                key.keyCode == HidKeyCodes.KEY_MINUS ||
+                key.keyCode == HidKeyCodes.KEY_TAB ||
+                key.fixedModifier != 0
+            }
+            LayoutMode.PHONE_26 -> false
+        }
+    }
+
     private fun buildRowGlassShaders(top: Float, bot: Float, rowRatio: Float): RowGlassShaders {
-        val iceWhite = Color.rgb(228, 240, 255)
         val glow = currentTheme.glowColor
         val accent = currentTheme.accent
+        val accentDim = currentTheme.accentDim
         val keyBase = currentTheme.keyBg
+        val modBase = currentTheme.keyModBg
 
-        // Lower rows catch subtly stronger upward dark-blue refraction from the bottom ambient underglow!
-        val bottomGlowMix = (0.34f + 0.24f * rowRatio).coerceIn(0f, 0.72f)
-        val bottomRimAlpha = (52 + (36 * rowRatio).toInt()).coerceIn(45, 110)
+        val bottomGlowMix = (0.12f + 0.16f * rowRatio).coerceIn(0f, 0.36f)
 
+        // 1. Core Midnight (#0A0A0A / #11171D) frosted glass keys
         val normalFill = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(keyBase, iceWhite, 0.44f), 88),
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(keyBase, iceWhite, 0.18f), 56),
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(keyBase, glow, bottomGlowMix), 76)
+                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(keyBase, accent, 0.08f), 192),
+                LiquidGlassKit.withAlpha(keyBase, 178),
+                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(keyBase, glow, bottomGlowMix), 188)
             ),
-            floatArrayOf(0f, 0.48f, 1f),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        val funcFill = LinearGradient(
+        // 2. Smoked slate-blue modifier keys
+        val modFill = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(currentTheme.surface, iceWhite, 0.26f), 102),
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(currentTheme.surface, keyBase, 0.50f), 78),
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(currentTheme.surface, glow, bottomGlowMix), 94)
+                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(modBase, accent, 0.14f), 200),
+                LiquidGlassKit.withAlpha(modBase, 186),
+                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(modBase, glow, bottomGlowMix + 0.08f), 196)
             ),
-            floatArrayOf(0f, 0.50f, 1f),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
 
+        // 3. Bold #66A9C9 涧石蓝 frosted color-block keys
+        val colorBlockFill = LinearGradient(
+            0f, top, 0f, bot,
+            intArrayOf(
+                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(accent, currentTheme.keyText, 0.18f), 208),
+                LiquidGlassKit.withAlpha(accent, 194),
+                LiquidGlassKit.withAlpha(accentDim, 204)
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+
+        // 4. Pressed & Armed (sticky modifier locked ON) luminous stream-blue states
+        val brightAccent = LiquidGlassKit.blend(currentTheme.keyPressed, Color.rgb(185, 232, 250), 0.35f)
         val pressedFill = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(accent, iceWhite, 0.32f), 152),
-                LiquidGlassKit.withAlpha(currentTheme.keyPressed, 126),
-                LiquidGlassKit.withAlpha(glow, 142)
+                LiquidGlassKit.withAlpha(brightAccent, 238),
+                LiquidGlassKit.withAlpha(currentTheme.keyPressed, 224)
             ),
-            floatArrayOf(0f, 0.5f, 1f),
+            null,
             Shader.TileMode.CLAMP
         )
 
         val activeFill = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(accent, Color.WHITE, 0.26f), 182),
-                LiquidGlassKit.withAlpha(accent, 145),
-                LiquidGlassKit.withAlpha(glow, 168)
+                LiquidGlassKit.withAlpha(brightAccent, 246),
+                LiquidGlassKit.withAlpha(currentTheme.keyPressed, 232)
             ),
-            floatArrayOf(0f, 0.5f, 1f),
+            null,
             Shader.TileMode.CLAMP
         )
 
+        // Whisper-soft hairline borders (alpha 14..32 instead of 94..200)
         val normalRim = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(iceWhite, 94),
-                LiquidGlassKit.withAlpha(iceWhite, 25),
-                LiquidGlassKit.withAlpha(LiquidGlassKit.blend(accent, glow, 0.45f), bottomRimAlpha)
+                LiquidGlassKit.withAlpha(accent, 32),
+                LiquidGlassKit.withAlpha(accent, 12),
+                LiquidGlassKit.withAlpha(glow, 22)
             ),
             floatArrayOf(0f, 0.50f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        val accentRim = LinearGradient(
+        val colorBlockRim = LinearGradient(
             0f, top, 0f, bot,
             intArrayOf(
-                LiquidGlassKit.withAlpha(Color.WHITE, 155),
-                LiquidGlassKit.withAlpha(accent, 85),
-                LiquidGlassKit.withAlpha(accent, 145)
+                LiquidGlassKit.withAlpha(currentTheme.keyText, 48),
+                LiquidGlassKit.withAlpha(accent, 18),
+                LiquidGlassKit.withAlpha(currentTheme.background, 35)
             ),
             floatArrayOf(0f, 0.50f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        val pressedRim = LinearGradient(
+        val activeRim = LinearGradient(
             0f, top, 0f, bot,
-            intArrayOf(
-                LiquidGlassKit.withAlpha(Color.WHITE, 200),
-                LiquidGlassKit.withAlpha(iceWhite, 120),
-                LiquidGlassKit.withAlpha(accent, 180)
-            ),
-            floatArrayOf(0f, 0.50f, 1f),
-            Shader.TileMode.CLAMP
-        )
-
-        val meniscusHeight = ((bot - top) * 0.36f).coerceAtLeast(3f)
-        val meniscus = LinearGradient(
-            0f, top + density, 0f, top + density + meniscusHeight,
-            LiquidGlassKit.withAlpha(Color.WHITE, 45),
-            Color.TRANSPARENT,
+            LiquidGlassKit.withAlpha(brightAccent, 180),
+            LiquidGlassKit.withAlpha(accent, 110),
             Shader.TileMode.CLAMP
         )
 
         return RowGlassShaders(
             normalFill = normalFill,
-            funcFill = funcFill,
+            modFill = modFill,
+            colorBlockFill = colorBlockFill,
             pressedFill = pressedFill,
             activeFill = activeFill,
             normalRim = normalRim,
-            accentRim = accentRim,
-            pressedRim = pressedRim,
-            meniscus = meniscus
+            colorBlockRim = colorBlockRim,
+            activeRim = activeRim
         )
     }
 
@@ -821,8 +879,7 @@ class CompactKeyboardView @JvmOverloads constructor(
         val unitHeight = height.toFloat() / totalHeightWeight
         var currentY = 0f
         val rowCount = activeRows.size.coerceAtLeast(1)
-        val mInset = 1.0f * density
-        val shadowOffset = 1.3f * density
+        val shadowOffset = 0.7f * density
 
         for ((rowIdx, row) in activeRows.withIndex()) {
             val rowH = unitHeight * row.heightWeight
@@ -850,13 +907,7 @@ class CompactKeyboardView @JvmOverloads constructor(
                     drawRect.right,
                     drawRect.bottom + shadowOffset
                 )
-                val mRect = RectF(
-                    drawRect.left + mInset,
-                    drawRect.top + mInset,
-                    drawRect.right - mInset,
-                    drawRect.bottom - mInset
-                )
-                keyRects.add(KeyRect(key, drawRect, sRect, mRect, hitRect, rowH, rowIdx))
+                keyRects.add(KeyRect(key, drawRect, sRect, hitRect, rowH, rowIdx))
                 currentX += keyW
             }
             currentY += rowH
@@ -889,9 +940,8 @@ class CompactKeyboardView @JvmOverloads constructor(
             LayoutMode.PHONE_26 -> phoneKeyRadius
             LayoutMode.NUMPAD -> numpadKeyRadius
         }
-        val innerRadius = (radius - density).coerceAtLeast(3f)
 
-        for ((key, rect, shadowRect, meniscusRect, _, rowH, rowIdx) in keyRects) {
+        for ((key, rect, shadowRect, _, rowH, rowIdx) in keyRects) {
             if (key.role == KeyRole.SPACER) continue
             if (rowIdx >= rowShaders.size) continue
 
@@ -899,40 +949,44 @@ class CompactKeyboardView @JvmOverloads constructor(
             val isPressed = key in pressedSet
             val isActive = isRoleActive(key.role)
             val isGlowingActive = isActive && key.role != KeyRole.CAPS
+            val isColorBlock = isBoldColorBlockKey(key)
+            val isModKey = !isColorBlock && isModTintKey(key)
 
-            // 1. Soft floating contact shadow (lifts frosted glass off the obsidian canvas)
+            // Use dark #0A0A0A ink text whenever key background is #66A9C9 color-block, pressed, or armed!
+            val useDarkInk = isColorBlock || isPressed || isGlowingActive
+            val primaryPaint = if (useDarkInk) blockTextPaint else keyTextPaint
+            val secondaryPaint = if (useDarkInk) blockSubTextPaint else subTextPaint
+
+            // 1. Feather-light ambient shadow
             if (!isPressed) {
                 canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
             }
 
-            // 2. Translucent frosted liquid-glass body
+            // 2. Frosted glass body (Midnight #0A0A0A vs Smoked Mod vs Bold #66A9C9 Color-Block)
             glassFillPaint.shader = when {
                 isPressed -> shaders.pressedFill
                 isGlowingActive -> shaders.activeFill
-                layoutMode == LayoutMode.PHONE_26 && key.isFunctionalTint -> shaders.funcFill
+                isColorBlock -> shaders.colorBlockFill
+                isModKey -> shaders.modFill
                 else -> shaders.normalFill
             }
             canvas.drawRoundRect(rect, radius, radius, glassFillPaint)
 
-            // 3. Fine sandblasted frosted glass micro-grain texture
+            // 3. Fine sandblasted frost micro-grain
             canvas.drawRoundRect(rect, radius, radius, frostGrainPaint)
 
-            // 4. Inner liquid meniscus sheen + outer refractive specular rim
-            meniscusStrokePaint.shader = shaders.meniscus
-            canvas.drawRoundRect(meniscusRect, innerRadius, innerRadius, meniscusStrokePaint)
-
-            val highlightAccentRim = (layoutMode == LayoutMode.NUMPAD || layoutMode == LayoutMode.PHONE_26) &&
-                    key.isAccentHighlight && !isPressed
-            rimStrokePaint.shader = when {
-                isPressed || isGlowingActive -> shaders.pressedRim
-                highlightAccentRim -> shaders.accentRim
-                else -> shaders.normalRim
+            // 4. Whisper-thin single border (brighter ring only when sticky modifier is armed)
+            if (isGlowingActive || isPressed) {
+                activeRimStrokePaint.shader = shaders.activeRim
+                canvas.drawRoundRect(rect, radius, radius, activeRimStrokePaint)
+            } else {
+                rimStrokePaint.shader = if (isColorBlock) shaders.colorBlockRim else shaders.normalRim
+                canvas.drawRoundRect(rect, radius, radius, rimStrokePaint)
             }
-            canvas.drawRoundRect(rect, radius, radius, rimStrokePaint)
 
-            // 5. Green Caps Lock LED indicator
+            // 5. Caps Lock green LED dot
             if ((key.role == KeyRole.CAPS || key.role == KeyRole.PHONE_SHIFT) && capsActive) {
-                val dotR = 2.6f * density
+                val dotR = 2.5f * density
                 canvas.drawCircle(rect.left + 6f * density, rect.top + 6f * density, dotR, capsDotPaint)
             }
 
@@ -941,7 +995,7 @@ class CompactKeyboardView @JvmOverloads constructor(
             // 6. Keycap legends
             if (layoutMode == LayoutMode.MAC_FULL && fnActive && key.fnLabel.isNotEmpty()) {
                 val size = rowH * 0.30f
-                drawFittedText(canvas, key.fnLabel, rect.centerX(), rect.centerY() + size * 0.35f, maxTextW, size, keyTextPaint)
+                drawFittedText(canvas, key.fnLabel, rect.centerX(), rect.centerY() + size * 0.35f, maxTextW, size, primaryPaint)
                 continue
             }
 
@@ -951,8 +1005,8 @@ class CompactKeyboardView @JvmOverloads constructor(
 
                 val topSize = rowH * 0.22f
                 val mainSize = rowH * 0.33f
-                drawFittedText(canvas, topText, rect.centerX(), rect.top + rowH * 0.32f, maxTextW, topSize, subTextPaint)
-                drawFittedText(canvas, mainText, rect.centerX(), rect.bottom - rowH * 0.18f, maxTextW, mainSize, keyTextPaint)
+                drawFittedText(canvas, topText, rect.centerX(), rect.top + rowH * 0.32f, maxTextW, topSize, secondaryPaint)
+                drawFittedText(canvas, mainText, rect.centerX(), rect.bottom - rowH * 0.18f, maxTextW, mainSize, primaryPaint)
                 continue
             }
 
@@ -960,11 +1014,10 @@ class CompactKeyboardView @JvmOverloads constructor(
                 val isLargeMode = layoutMode != LayoutMode.MAC_FULL
                 val symSize = if (isLargeMode) rowH * 0.33f else rowH * 0.31f
                 val subSize = rowH * 0.19f
-                val subPaint = if (isGlowingActive || isPressed) keyTextPaint else subTextPaint
                 val topOffset = if (isLargeMode) 0.46f else 0.48f
                 val botOffset = if (isLargeMode) 0.16f else 0.14f
-                drawFittedText(canvas, key.label, rect.centerX(), rect.top + rowH * topOffset, maxTextW, symSize, keyTextPaint)
-                drawFittedText(canvas, key.subLabel, rect.centerX(), rect.bottom - rowH * botOffset, maxTextW, subSize, subPaint)
+                drawFittedText(canvas, key.label, rect.centerX(), rect.top + rowH * topOffset, maxTextW, symSize, primaryPaint)
+                drawFittedText(canvas, key.subLabel, rect.centerX(), rect.bottom - rowH * botOffset, maxTextW, subSize, secondaryPaint)
                 continue
             }
 
@@ -982,7 +1035,7 @@ class CompactKeyboardView @JvmOverloads constructor(
                 }
                 LayoutMode.MAC_FULL -> if (displayLabel.length >= 3) rowH * 0.28f else rowH * 0.35f
             }
-            drawFittedText(canvas, displayLabel, rect.centerX(), rect.centerY() + baseSize * 0.35f, maxTextW, baseSize, keyTextPaint)
+            drawFittedText(canvas, displayLabel, rect.centerX(), rect.centerY() + baseSize * 0.35f, maxTextW, baseSize, primaryPaint)
         }
     }
 
@@ -1115,7 +1168,7 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private fun findKeyAt(x: Float, y: Float): Key? {
-        for ((key, _, _, _, hitRect, _, _) in keyRects) {
+        for ((key, _, _, hitRect, _, _) in keyRects) {
             if (hitRect.contains(x, y)) {
                 // If user taps the 0.5u outer margin next to 'a' or 'l' on Phone Keyboard, resolve directly to the neighbor key!
                 if (key.role == KeyRole.SPACER) {

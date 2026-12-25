@@ -89,8 +89,25 @@ class BluetoothHidManager private constructor(private val context: Context) {
             0x95.toByte(), 0x01,
             0x81.toByte(), 0x06,
             0xC0.toByte(),
-            0xC0.toByte()
+            0xC0.toByte(),
+
+            // --- Consumer Control (Report ID 3: Universal System Back & Home for Android & HarmonyOS) ---
+            0x05.toByte(), 0x0C,                 // Usage Page (Consumer)
+            0x09.toByte(), 0x01,                 // Usage (Consumer Control)
+            0xA1.toByte(), 0x01,                 // Collection (Application)
+            0x85.toByte(), 0x03,                 //   Report ID (3)
+            0x19.toByte(), 0x00,                 //   Usage Minimum (0x0000)
+            0x2A.toByte(), 0xFF.toByte(), 0x03,  //   Usage Maximum (0x03FF)
+            0x15.toByte(), 0x00,                 //   Logical Minimum (0)
+            0x26.toByte(), 0xFF.toByte(), 0x03,  //   Logical Maximum (1023)
+            0x75.toByte(), 0x10,                 //   Report Size (16)
+            0x95.toByte(), 0x01,                 //   Report Count (1)
+            0x81.toByte(), 0x00,                 //   Input (Data, Array, Absolute)
+            0xC0.toByte()                        // End Collection
         )
+
+        const val CONSUMER_HOME = 0x0223 // AC Home -> Android/HarmonyOS KEYCODE_HOME
+        const val CONSUMER_BACK = 0x0224 // AC Back -> Android/HarmonyOS KEYCODE_BACK
     }
 
     interface ConnectionListener {
@@ -193,18 +210,18 @@ class BluetoothHidManager private constructor(private val context: Context) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     connectedDevice = null
                     currentButtons = 0
+                    appSwitchAltHeld = false
                     mainHandler.post { listener?.onDisconnected() }
                 }
             }
         }
 
         override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
-            if (id.toInt() == 1) {
-                hidDevice?.replyReport(device, type, id, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
-            } else if (id.toInt() == 2) {
-                hidDevice?.replyReport(device, type, id, byteArrayOf(0, 0, 0, 0))
-            } else {
-                hidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
+            when (id.toInt()) {
+                1 -> hidDevice?.replyReport(device, type, id, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
+                2 -> hidDevice?.replyReport(device, type, id, byteArrayOf(0, 0, 0, 0))
+                3 -> hidDevice?.replyReport(device, type, id, byteArrayOf(0, 0))
+                else -> hidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
             }
         }
 
@@ -480,6 +497,75 @@ class BluetoothHidManager private constructor(private val context: Context) {
     }
 
     fun sendKeyUp() {
+        val device = connectedDevice ?: return
+        sendHandler.post {
+            hidDevice?.sendReport(device, 1, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
+            lastSendTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    // --- Universal Tablet Navigation (Consumer Control + Smooth Alt-Tab App Switcher) ---
+
+    @Volatile
+    private var appSwitchAltHeld = false
+
+    fun sendSystemBack() {
+        // Primary: HID Consumer AC Back (0x0224) — native Back on Android & HarmonyOS tablets
+        // Fallback (if old pairing hasn't refreshed Report ID 3 yet): Escape (0x29)
+        sendConsumerKey(CONSUMER_BACK, fallbackMod = 0, fallbackKey = 0x29)
+    }
+
+    fun sendSystemHome() {
+        // Primary: HID Consumer AC Home (0x0223) — native Home on Android & HarmonyOS tablets (unaffected by UU Remote Mode!)
+        // Fallback: Left GUI + D (0x08 + 0x07)
+        sendConsumerKey(CONSUMER_HOME, fallbackMod = 0x08, fallbackKey = 0x07)
+    }
+
+    fun sendConsumerKey(usage: Int, fallbackMod: Int = 0, fallbackKey: Int = 0) {
+        val device = connectedDevice ?: return
+        sendHandler.post {
+            wakeIfIdle()
+            val lo = (usage and 0xFF).toByte()
+            val hi = ((usage shr 8) and 0xFF).toByte()
+            val sent = hidDevice?.sendReport(device, 3, byteArrayOf(lo, hi)) == true
+            if (sent) {
+                try { Thread.sleep(45) } catch (_: InterruptedException) {}
+                hidDevice?.sendReport(device, 3, byteArrayOf(0, 0))
+            } else if (fallbackKey != 0 || fallbackMod != 0) {
+                hidDevice?.sendReport(device, 1,
+                    byteArrayOf(fallbackMod.toByte(), 0, fallbackKey.toByte(), 0, 0, 0, 0, 0))
+                try { Thread.sleep(45) } catch (_: InterruptedException) {}
+                hidDevice?.sendReport(device, 1, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
+            }
+            lastSendTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * Steps through Recent Apps on Android & HarmonyOS tablets during a 2-finger horizontal glide:
+     * keeps Left Alt held across the swipe, pulses Tab (or Shift+Tab) per step, and commits on finger lift.
+     */
+    fun sendAppSwitchStep(reverse: Boolean) {
+        val device = connectedDevice ?: return
+        sendHandler.post {
+            wakeIfIdle()
+            // Always open switcher on the immediately previous app on the first step
+            val useShift = appSwitchAltHeld && reverse
+            appSwitchAltHeld = true
+            val pressMod = if (useShift) (0x04 or 0x02) else 0x04 // MOD_LALT (0x04) | MOD_LSHIFT (0x02)
+            hidDevice?.sendReport(device, 1,
+                byteArrayOf(pressMod.toByte(), 0, 0x2B, 0, 0, 0, 0, 0)) // 0x2B = KEY_TAB
+            try { Thread.sleep(36) } catch (_: InterruptedException) {}
+            // Release Tab while keeping Alt held
+            hidDevice?.sendReport(device, 1,
+                byteArrayOf(0x04, 0, 0, 0, 0, 0, 0, 0))
+            lastSendTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    fun finishAppSwitch() {
+        if (!appSwitchAltHeld) return
+        appSwitchAltHeld = false
         val device = connectedDevice ?: return
         sendHandler.post {
             hidDevice?.sendReport(device, 1, byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))

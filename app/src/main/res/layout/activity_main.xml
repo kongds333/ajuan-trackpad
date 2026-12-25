@@ -25,16 +25,16 @@
                 android:id="@+id/exitButton"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="2dp"
                 android:text="退出"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:minWidth="0dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp" />
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp" />
 
-            <!-- Quick Mac Shortcuts & Keyboard Mode Switchers -->
+            <!-- Universal Android & HarmonyOS Navigation + Mac Shortcuts + Keyboard Switchers -->
             <LinearLayout
                 android:id="@+id/quickShortcutBar"
                 android:layout_width="wrap_content"
@@ -43,11 +43,45 @@
                 android:gravity="center_vertical"
                 android:layout_marginStart="2dp">
 
+                <!-- Universal Back Icon Button -->
+                <Button
+                    android:id="@+id/btnNavBack"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="33dp"
+                    android:layout_marginEnd="3dp"
+                    android:text="↩︎ 返回"
+                    android:textColor="@color/background_dark"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
+
+                <!-- Universal Home Icon Button -->
+                <Button
+                    android:id="@+id/btnNavHome"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="33dp"
+                    android:layout_marginEnd="5dp"
+                    android:text="⌂ 桌面"
+                    android:textColor="@color/background_dark"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
+
                 <Button
                     android:id="@+id/btnSelectAll"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="33dp"
                     android:layout_marginEnd="3dp"
                     android:text="全选"
                     android:textColor="@color/key_text"
@@ -56,14 +90,14 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
                 <Button
                     android:id="@+id/btnCopy"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="33dp"
                     android:layout_marginEnd="3dp"
                     android:text="复制"
                     android:textColor="@color/key_text"
@@ -72,14 +106,14 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
                 <Button
                     android:id="@+id/btnPaste"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="33dp"
                     android:layout_marginEnd="3dp"
                     android:text="粘贴"
                     android:textColor="@color/key_text"
@@ -88,14 +122,14 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
                 <Button
                     android:id="@+id/btnPhoneKbToggle"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="33dp"
                     android:layout_marginEnd="3dp"
                     android:text="手机键盘"
                     android:textColor="@color/key_text"
@@ -104,14 +138,14 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
 
                 <Button
                     android:id="@+id/btnNumpadToggle"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="33dp"
                     android:text="小键盘"
                     android:textColor="@color/key_text"
                     android:textSize="11sp"
@@ -119,8 +153,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
             </LinearLayout>
 
             <!-- Centered status: dot + text (clickable to connect) -->
@@ -138,8 +172,8 @@
 
                 <View
                     android:id="@+id/statusDot"
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
                     android:background="@color/status_disconnected" />
 
                 <TextView
@@ -149,7 +183,7 @@
                     android:layout_marginStart="5dp"
                     android:text="@string/not_connected"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:singleLine="true"
                     android:ellipsize="end" />
             </LinearLayout>
@@ -166,10 +200,10 @@
                     android:id="@+id/swapSideButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
                     android:text="互换"
                     android:textColor="@color/accent"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:minWidth="0dp"
                     android:paddingStart="5dp"
                     android:paddingEnd="5dp" />
@@ -179,10 +213,10 @@
                     android:id="@+id/fullscreenTpButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
                     android:text="全屏触控"
                     android:textColor="@color/accent"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:minWidth="0dp"
                     android:paddingStart="5dp"
                     android:paddingEnd="5dp" />
@@ -192,10 +226,10 @@
                     android:id="@+id/fullscreenKbButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
                     android:text="全屏键盘"
                     android:textColor="@color/accent"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:minWidth="0dp"
                     android:paddingStart="5dp"
                     android:paddingEnd="5dp" />
@@ -205,14 +239,14 @@
                     android:id="@+id/settingsButton"
                     style="@style/Widget.MaterialComponents.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
                     android:layout_marginEnd="2dp"
                     android:text="设置"
                     android:textColor="@color/accent"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:minWidth="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
@@ -253,11 +287,11 @@
                     android:id="@+id/leftClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.1"
+                    android:layout_weight="1.12"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_click"
-                    android:textColor="@color/key_text"
+                    android:textColor="@color/background_dark"
                     android:textSize="13sp"
                     android:background="@color/key_bg" />
 
@@ -317,11 +351,11 @@
                     android:id="@+id/rightClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.1"
+                    android:layout_weight="1.12"
                     android:layout_marginStart="2dp"
                     android:gravity="center"
                     android:text="@string/right_click"
-                    android:textColor="@color/key_text"
+                    android:textColor="@color/background_dark"
                     android:textSize="13sp"
                     android:background="@color/key_bg" />
             </LinearLayout>

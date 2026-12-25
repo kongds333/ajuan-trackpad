@@ -28,6 +28,8 @@ class SettingsDialog(
     private val onOrientationChanged: (Boolean) -> Unit,
     private val onUuModeChanged: (Boolean) -> Unit,
     private val onNaturalScrollChanged: (Boolean) -> Unit,
+    private val onTwoFingerSwitchAppsChanged: (Boolean) -> Unit,
+    private val onMultiFingerNavChanged: (Boolean) -> Unit,
     private val onSensitivityChanged: (Float) -> Unit,
     private val onHapticChanged: (Boolean) -> Unit,
     private val onKeepScreenOnChanged: (Boolean) -> Unit
@@ -65,7 +67,7 @@ class SettingsDialog(
 
         // Title
         container.addView(TextView(context).apply {
-            text = "阿卷触控板 · 设置"
+            text = "阿卷触控板 v2.0 · 设置"
             textSize = 18f
             setTextColor(theme.keyText)
             setPadding(0, 0, 0, dp(10))
@@ -73,7 +75,7 @@ class SettingsDialog(
         })
 
         // --- Connection section ---
-        container.addView(makeSectionLabel("蓝牙连接", theme))
+        container.addView(makeSectionLabel("蓝牙连接（升级 v2.0 后建议在平板重新配对一次以激活返回/桌面键）", theme))
 
         if (isConnected) {
             container.addView(makeButton("断开当前设备", theme.accent) {
@@ -94,8 +96,8 @@ class SettingsDialog(
 
         container.addView(makeDivider())
 
-        // --- Theme & Liquid Glass Glow section ---
-        container.addView(makeSectionLabel("液态磨砂玻璃与底部光晕", theme))
+        // --- Theme & Color-Blocking section ---
+        container.addView(makeSectionLabel("深夜黑 × 涧石蓝撞色与底部光晕", theme))
 
         val themeScroll = HorizontalScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -135,7 +137,7 @@ class SettingsDialog(
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     intArrayOf(
                         t.background,
-                        LiquidGlassKit.blend(t.background, t.glowColor, 0.55f)
+                        LiquidGlassKit.blend(t.background, t.glowColor, 0.72f)
                     )
                 ).apply {
                     shape = GradientDrawable.RECTANGLE
@@ -143,7 +145,7 @@ class SettingsDialog(
                     if (isSelected) {
                         setStroke(dp(2), t.accent)
                     } else {
-                        setStroke(dp(1), LiquidGlassKit.withAlpha(Color.WHITE, 55))
+                        setStroke(dp(1), LiquidGlassKit.withAlpha(t.accent, 45))
                     }
                 }
                 background = bg
@@ -180,16 +182,15 @@ class SettingsDialog(
         themeScroll.addView(themeRow)
         container.addView(themeScroll)
 
-        // Bottom ambient glow intensity slider (0% .. 100%, where 58% is subtle ethereal default)
         fun formatGlowLabel(v: Float): String {
             val pct = (v * 100f).toInt()
             val desc = when {
-                pct == 0 -> "关闭"
-                pct <= 40 -> "极微弱"
-                pct <= 70 -> "似有若无（推荐）"
-                else -> "明亮氛围"
+                pct == 0 -> "纯黑底"
+                pct <= 45 -> "幽微光晕"
+                pct <= 85 -> "涧石撞色渐变（推荐）"
+                else -> "浓郁渐变"
             }
-            return "底部朝上暗蓝光晕：$pct% · $desc"
+            return "底部撞色渐变浓度：$pct% · $desc"
         }
 
         val glowTitle = TextView(context).apply {
@@ -218,8 +219,38 @@ class SettingsDialog(
 
         container.addView(makeDivider())
 
-        // --- Mac & Trackpad section ---
-        container.addView(makeSectionLabel("MAC 快捷键与触控操作", theme))
+        // --- Universal Tablet Gestures & Mac Shortcuts section ---
+        container.addView(makeSectionLabel("平板多指手势与 MAC 快捷键（安卓/鸿蒙通用）", theme))
+
+        container.addView(makeToggleRow(
+            "三指返回 · 四指回桌面",
+            "触控板三指轻点/滑动返回上一级，四指轻点/滑动直接回到桌面（安卓与鸿蒙平板通用）",
+            settings.multiFingerNavEnabled,
+            theme
+        ) { checked ->
+            settings.multiFingerNavEnabled = checked
+            onMultiFingerNavChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "双指左右滑切换后台软件",
+            "开启时双指左右滑发 Alt+Tab 切软件（不松手继续左右滑可连挑软件）；关闭则发 ←/→ 翻桌面页",
+            settings.twoFingerSwitchApps,
+            theme
+        ) { checked ->
+            settings.twoFingerSwitchApps = checked
+            onTwoFingerSwitchAppsChanged(checked)
+        })
+
+        container.addView(makeToggleRow(
+            "Mac 自然滑动（双指滑屏方向）",
+            "开启后与 Mac 触控板一致（双指上推页面上移）；关闭则为传统滚轮方向",
+            settings.naturalScroll,
+            theme
+        ) { checked ->
+            settings.naturalScroll = checked
+            onNaturalScrollChanged(checked)
+        })
 
         container.addView(makeToggleRow(
             "UU 远程模式（⌘ 与全选/复制/粘贴发右 Ctrl）",
@@ -231,17 +262,7 @@ class SettingsDialog(
             onUuModeChanged(checked)
         })
 
-        container.addView(makeToggleRow(
-            "Mac 自然滑动（双指滑屏方向）",
-            "开启后与 Mac 触控板一致（双指上推页面上移）；关闭则为传统 Windows 滚轮方向",
-            settings.naturalScroll,
-            theme
-        ) { checked ->
-            settings.naturalScroll = checked
-            onNaturalScrollChanged(checked)
-        })
-
-        // Pointer sensitivity slider (0.4x .. 3.0x)
+        // Pointer sensitivity slider
         val sensTitle = TextView(context).apply {
             text = String.format(Locale.US, "鼠标移动灵敏度：%.1fx", settings.pointerSensitivity)
             textSize = 14f
@@ -266,7 +287,6 @@ class SettingsDialog(
         }
         container.addView(sensSeekBar)
 
-        // Bottom Up/Down arrow long-press repeat speed slider
         fun formatRepeatLabel(intervalMs: Long): String {
             val cps = (1000f / intervalMs).toInt()
             return "底部「▲/▼」键长按翻页速度：每秒约 ${cps} 次"
@@ -330,8 +350,8 @@ class SettingsDialog(
         })
 
         container.addView(makeToggleRow(
-            "按键震动反馈",
-            "点击磨砂玻璃按键、快捷键与底部控制栏时提供细腻震动",
+            "按键与手势震动反馈",
+            "点击磨砂按键、多指切换与底部控制栏时提供细腻震动",
             settings.hapticEnabled,
             theme
         ) { checked ->
@@ -376,7 +396,7 @@ class SettingsDialog(
     private fun makeSectionLabel(text: String, theme: AppTheme): TextView {
         return TextView(context).apply {
             this.text = text
-            textSize = 12f
+            textSize = 11.5f
             setTextColor(theme.accent)
             setPadding(0, dp(6), 0, dp(4))
         }
@@ -390,7 +410,7 @@ class SettingsDialog(
                 topMargin = dp(6)
                 bottomMargin = dp(6)
             }
-            setBackgroundColor(Color.argb(34, 210, 230, 255))
+            setBackgroundColor(Color.argb(24, 102, 169, 201))
         }
     }
 

@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothDevice
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +62,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusContainer: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var statusDot: View
+    private lateinit var btnNavBack: Button
+    private lateinit var btnNavHome: Button
     private lateinit var btnSelectAll: Button
     private lateinit var btnCopy: Button
     private lateinit var btnPaste: Button
@@ -111,7 +112,6 @@ class MainActivity : AppCompatActivity() {
 
         settings = SettingsManager(this)
 
-        // Apply default startup orientation
         requestedOrientation = if (settings.defaultLandscape) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
@@ -126,6 +126,8 @@ class MainActivity : AppCompatActivity() {
         statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
         statusDot = findViewById(R.id.statusDot)
+        btnNavBack = findViewById(R.id.btnNavBack)
+        btnNavHome = findViewById(R.id.btnNavHome)
         btnSelectAll = findViewById(R.id.btnSelectAll)
         btnCopy = findViewById(R.id.btnCopy)
         btnPaste = findViewById(R.id.btnPaste)
@@ -152,6 +154,8 @@ class MainActivity : AppCompatActivity() {
 
         trackpadView.sensitivity = settings.pointerSensitivity
         trackpadView.naturalScroll = settings.naturalScroll
+        trackpadView.multiFingerNavEnabled = settings.multiFingerNavEnabled
+        trackpadView.hapticEnabled = settings.hapticEnabled
         keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
         keyboardView.hapticEnabled = settings.hapticEnabled
         keyboardView.layoutMode = LayoutMode.fromName(settings.keyboardLayoutMode)
@@ -188,6 +192,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopArrowRepeat()
+        hidManager.finishAppSwitch()
         if (lockedMouseButton != 0) {
             setMouseLockMode(0)
         }
@@ -196,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         stopArrowRepeat()
+        hidManager.finishAppSwitch()
         settingsDialog?.dismiss()
         settingsDialog = null
         isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -231,9 +237,9 @@ class MainActivity : AppCompatActivity() {
                 density = density,
                 state = FrostedGlassDrawable.GlassState.ACTIVE_LOCKED
             )
-            tv.setTextColor(Color.WHITE)
+            tv.setTextColor(theme.accentText)
         } else {
-            styleBottomButton(tv, theme, pressed = false)
+            styleBottomButton(tv, theme, pressed = false, isColorBlock = false)
         }
     }
 
@@ -267,6 +273,9 @@ class MainActivity : AppCompatActivity() {
             landscapeMode = LandscapeMode.SPLIT
             softKeyboardShowing = false
 
+            // Compact icon labels in narrow portrait bar
+            btnNavBack.text = "↩︎"
+            btnNavHome.text = "⌂"
             btnPhoneKbToggle.visibility = View.GONE
             btnNumpadToggle.visibility = View.GONE
             swapSideButton.visibility = View.GONE
@@ -275,6 +284,8 @@ class MainActivity : AppCompatActivity() {
             fullscreenKbButton.text = "键盘"
         } else {
             hideSoftKeyboard()
+            btnNavBack.text = "↩︎ 返回"
+            btnNavHome.text = "⌂ 桌面"
             btnPhoneKbToggle.visibility = View.VISIBLE
             btnNumpadToggle.visibility = View.VISIBLE
             mainContent.orientation = LinearLayout.HORIZONTAL
@@ -390,26 +401,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun styleBottomButton(tv: TextView, theme: AppTheme, pressed: Boolean = false) {
+    private fun styleBottomButton(
+        tv: TextView,
+        theme: AppTheme,
+        pressed: Boolean = false,
+        isColorBlock: Boolean = false
+    ) {
         val density = resources.displayMetrics.density
+        val state = when {
+            isColorBlock && pressed -> FrostedGlassDrawable.GlassState.COLOR_BLOCK_PRESSED
+            isColorBlock -> FrostedGlassDrawable.GlassState.COLOR_BLOCK
+            pressed -> FrostedGlassDrawable.GlassState.PRESSED
+            else -> FrostedGlassDrawable.GlassState.NORMAL
+        }
         tv.background = FrostedGlassDrawable(
             theme = theme,
             cornerRadiusPx = 8.5f * density,
             density = density,
-            state = if (pressed) FrostedGlassDrawable.GlassState.PRESSED else FrostedGlassDrawable.GlassState.NORMAL
+            state = state
         )
-        tv.setTextColor(if (pressed) Color.WHITE else theme.keyText)
+        tv.setTextColor(if (isColorBlock || pressed) theme.accentText else theme.keyText)
+        tv.paint.isFakeBoldText = isColorBlock || pressed
     }
 
-    private fun styleShortcutPill(btn: Button, theme: AppTheme, active: Boolean = false) {
+    private fun styleShortcutPill(
+        btn: Button,
+        theme: AppTheme,
+        active: Boolean = false,
+        isColorBlock: Boolean = false
+    ) {
         val density = resources.displayMetrics.density
+        val state = when {
+            active -> FrostedGlassDrawable.GlassState.ACTIVE_LOCKED
+            isColorBlock -> FrostedGlassDrawable.GlassState.COLOR_BLOCK
+            else -> FrostedGlassDrawable.GlassState.NORMAL
+        }
         btn.background = FrostedGlassDrawable(
             theme = theme,
             cornerRadiusPx = 7f * density,
             density = density,
-            state = if (active) FrostedGlassDrawable.GlassState.ACTIVE_LOCKED else FrostedGlassDrawable.GlassState.NORMAL
+            state = state
         )
-        btn.setTextColor(if (active) Color.WHITE else theme.keyText)
+        val useDarkInk = active || isColorBlock
+        btn.setTextColor(if (useDarkInk) theme.accentText else theme.keyText)
+        btn.paint.isFakeBoldText = useDarkInk
     }
 
     private fun updateKeyboardModeButtons(theme: AppTheme = settings.currentTheme) {
@@ -434,10 +469,13 @@ class MainActivity : AppCompatActivity() {
 
         statusBar.background = LiquidTopBarDrawable(theme, density)
         window.statusBarColor = theme.background
-        window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.14f * settings.underGlowIntensity)
+        window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.45f * settings.underGlowIntensity)
 
         statusText.setTextColor(theme.textSecondary)
 
+        // Bold #66A9C9 color-block navigation pills + Midnight #0A0A0A frosted shortcut pills
+        styleShortcutPill(btnNavBack, theme, isColorBlock = true)
+        styleShortcutPill(btnNavHome, theme, isColorBlock = true)
         styleShortcutPill(btnSelectAll, theme)
         styleShortcutPill(btnCopy, theme)
         styleShortcutPill(btnPaste, theme)
@@ -449,11 +487,12 @@ class MainActivity : AppCompatActivity() {
         settingsButton.setTextColor(theme.accent)
         exitButton.setTextColor(theme.textSecondary)
 
-        styleBottomButton(leftClickButton, theme, false)
+        // Bold color-block Left & Right mouse buttons framing Midnight inner locks & arrows
+        styleBottomButton(leftClickButton, theme, pressed = false, isColorBlock = true)
         styleLockButtons(theme)
-        styleBottomButton(upKeyButton, theme, false)
-        styleBottomButton(downKeyButton, theme, false)
-        styleBottomButton(rightClickButton, theme, false)
+        styleBottomButton(upKeyButton, theme, pressed = false, isColorBlock = false)
+        styleBottomButton(downKeyButton, theme, pressed = false, isColorBlock = false)
+        styleBottomButton(rightClickButton, theme, pressed = false, isColorBlock = true)
 
         trackpadView.applyTheme(theme)
         keyboardView.applyTheme(theme)
@@ -600,20 +639,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun bindGlassPillPressFeedback(btn: Button) {
+    private fun bindGlassPillPressFeedback(btn: Button, isColorBlock: Boolean = false) {
         btn.setOnTouchListener { _, event ->
+            val theme = settings.currentTheme
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val density = resources.displayMetrics.density
                     btn.background = FrostedGlassDrawable(
-                        theme = settings.currentTheme,
+                        theme = theme,
                         cornerRadiusPx = 7f * density,
                         density = density,
-                        state = FrostedGlassDrawable.GlassState.PRESSED
+                        state = if (isColorBlock) {
+                            FrostedGlassDrawable.GlassState.COLOR_BLOCK_PRESSED
+                        } else {
+                            FrostedGlassDrawable.GlassState.PRESSED
+                        }
                     )
+                    btn.setTextColor(theme.accentText)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    styleShortcutPill(btn, settings.currentTheme, active = false)
+                    styleShortcutPill(btn, theme, active = false, isColorBlock = isColorBlock)
                 }
             }
             false
@@ -621,10 +666,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupQuickShortcuts() {
+        bindGlassPillPressFeedback(btnNavBack, isColorBlock = true)
+        bindGlassPillPressFeedback(btnNavHome, isColorBlock = true)
         bindGlassPillPressFeedback(btnSelectAll)
         bindGlassPillPressFeedback(btnCopy)
         bindGlassPillPressFeedback(btnPaste)
 
+        btnNavBack.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (lockedMouseButton != 0) setMouseLockMode(0)
+            hidManager.sendSystemBack()
+        }
+        btnNavHome.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (lockedMouseButton != 0) setMouseLockMode(0)
+            hidManager.sendSystemHome()
+        }
         btnSelectAll.setOnClickListener { v ->
             if (lockedMouseButton != 0) setMouseLockMode(0)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_A, v)
@@ -693,6 +754,35 @@ class MainActivity : AppCompatActivity() {
             override fun onScroll(amount: Int) {
                 hidManager.sendScroll(amount)
             }
+
+            override fun onTwoFingerHorizontalStep(dir: Int, isReverseOfInitial: Boolean) {
+                if (settings.twoFingerSwitchApps) {
+                    hidManager.sendAppSwitchStep(reverse = isReverseOfInitial)
+                } else {
+                    // Desktop / page horizontal flip mode via Left/Right arrow keys
+                    val goNext = if (settings.naturalScroll) (dir < 0) else (dir > 0)
+                    val code = if (goNext) {
+                        CompactKeyboardView.HidKeyCodes.KEY_RIGHT
+                    } else {
+                        CompactKeyboardView.HidKeyCodes.KEY_LEFT
+                    }
+                    hidManager.sendKeyPress(0, code)
+                }
+            }
+
+            override fun onTwoFingerHorizontalFinish() {
+                hidManager.finishAppSwitch()
+            }
+
+            override fun onThreeFingerBack() {
+                if (lockedMouseButton != 0) setMouseLockMode(0)
+                hidManager.sendSystemBack()
+            }
+
+            override fun onFourFingerHome() {
+                if (lockedMouseButton != 0) setMouseLockMode(0)
+                hidManager.sendSystemHome()
+            }
         }
     }
 
@@ -725,7 +815,7 @@ class MainActivity : AppCompatActivity() {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
-                    styleBottomButton(button, theme, pressed = true)
+                    styleBottomButton(button, theme, pressed = true, isColorBlock = false)
                     hidManager.sendKeyPress(0, keyCode)
                     stopArrowRepeat()
                     activeArrowKeyCode = keyCode
@@ -735,7 +825,7 @@ class MainActivity : AppCompatActivity() {
                     if (activeArrowKeyCode == keyCode) {
                         stopArrowRepeat()
                     }
-                    styleBottomButton(button, theme, pressed = false)
+                    styleBottomButton(button, theme, pressed = false, isColorBlock = false)
                 }
             }
             true
@@ -756,13 +846,13 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         hidManager.sendMouseButton(1, true)
                     }
-                    styleBottomButton(leftClickButton, theme, pressed = true)
+                    styleBottomButton(leftClickButton, theme, pressed = true, isColorBlock = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (lockedMouseButton == 0) {
                         hidManager.sendMouseButton(1, false)
                     }
-                    styleBottomButton(leftClickButton, theme, pressed = false)
+                    styleBottomButton(leftClickButton, theme, pressed = false, isColorBlock = true)
                 }
             }
             true
@@ -797,13 +887,13 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         hidManager.sendMouseButton(2, true)
                     }
-                    styleBottomButton(rightClickButton, theme, pressed = true)
+                    styleBottomButton(rightClickButton, theme, pressed = true, isColorBlock = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (lockedMouseButton == 0) {
                         hidManager.sendMouseButton(2, false)
                     }
-                    styleBottomButton(rightClickButton, theme, pressed = false)
+                    styleBottomButton(rightClickButton, theme, pressed = false, isColorBlock = true)
                 }
             }
             true
@@ -859,7 +949,7 @@ class MainActivity : AppCompatActivity() {
                 onGlowIntensityChanged = { intensity ->
                     val theme = settings.currentTheme
                     backdropDrawable?.update(theme, intensity)
-                    window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.14f * intensity)
+                    window.navigationBarColor = LiquidGlassKit.blend(theme.background, theme.glowColor, 0.45f * intensity)
                 },
                 onTrackpadPositionChanged = { _ ->
                     if (!isPortrait && landscapeMode == LandscapeMode.SPLIT) {
@@ -888,11 +978,17 @@ class MainActivity : AppCompatActivity() {
                 onNaturalScrollChanged = { natural ->
                     trackpadView.naturalScroll = natural
                 },
+                onTwoFingerSwitchAppsChanged = { _ -> },
+                onMultiFingerNavChanged = { enabled ->
+                    trackpadView.multiFingerNavEnabled = enabled
+                    trackpadView.invalidate()
+                },
                 onSensitivityChanged = { sens ->
                     trackpadView.sensitivity = sens
                 },
                 onHapticChanged = { enabled ->
                     keyboardView.hapticEnabled = enabled
+                    trackpadView.hapticEnabled = enabled
                 },
                 onKeepScreenOnChanged = { keepOn ->
                     applyKeepScreenOn(keepOn)
@@ -906,6 +1002,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupExitButton() {
         exitButton.setOnClickListener {
+            hidManager.finishAppSwitch()
             if (lockedMouseButton != 0) {
                 setMouseLockMode(0)
             }
