@@ -194,7 +194,7 @@
         android:orientation="horizontal"
         android:padding="4dp">
 
-        <!-- Trackpad module (Full Trackpad + Bottom [左键] [▲ 上] [▼ 下] [右键] row) -->
+        <!-- Trackpad module (Full Trackpad + Bottom [左键] [🔒] [▲] [▼] [右键] row) -->
         <LinearLayout
             android:id="@+id/trackpadContainer"
             android:layout_width="0dp"
@@ -209,7 +209,7 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <!-- Bottom row: 左键 | ▲ 上 | ▼ 下 | 右键 -->
+            <!-- Bottom row: [ 左键 ] [ 🔒 ] [ ▲ ] [ ▼ ] [ 右键 ] -->
             <LinearLayout
                 android:id="@+id/mouseButtons"
                 android:layout_width="match_parent"
@@ -221,7 +221,7 @@
                     android:id="@+id/leftClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.25"
+                    android:layout_weight="1.15"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_click"
@@ -230,10 +230,23 @@
                     android:background="@color/key_bg" />
 
                 <TextView
+                    android:id="@+id/leftLockButton"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.85"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:gravity="center"
+                    android:text="@string/left_lock"
+                    android:textColor="@color/key_text"
+                    android:textSize="14sp"
+                    android:background="@color/key_bg" />
+
+                <TextView
                     android:id="@+id/upKeyButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.9"
+                    android:layout_weight="0.85"
                     android:layout_marginStart="2dp"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
@@ -246,7 +259,7 @@
                     android:id="@+id/downKeyButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.9"
+                    android:layout_weight="0.85"
                     android:layout_marginStart="2dp"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
@@ -259,7 +272,7 @@
                     android:id="@+id/rightClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.25"
+                    android:layout_weight="1.15"
                     android:layout_marginStart="2dp"
                     android:gravity="center"
                     android:text="@string/right_click"

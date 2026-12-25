@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">阿卷触控板</string>
     <string name="trackpad_label">触控板</string>
+    <string name="trackpad_locked_label">🔒 长按左键已锁住（再点🔒松开）</string>
     <string name="connect">连接</string>
     <string name="disconnect">断开连接</string>
     <string name="not_connected">未连接（点此连接）</string>
@@ -11,7 +12,8 @@
     <string name="bt_hid_not_supported">当前设备不支持蓝牙键鼠 (HID)</string>
     <string name="select_device">选择连接设备</string>
     <string name="left_click">左键</string>
-    <string name="up_key">▲ 上</string>
-    <string name="down_key">▼ 下</string>
+    <string name="left_lock">🔒</string>
+    <string name="up_key">▲</string>
+    <string name="down_key">▼</string>
     <string name="right_click">右键</string>
 </resources>

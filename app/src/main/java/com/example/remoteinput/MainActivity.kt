@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsButton: Button
     private lateinit var exitButton: Button
     private lateinit var leftClickButton: TextView
+    private lateinit var leftLockButton: TextView
     private lateinit var upKeyButton: TextView
     private lateinit var downKeyButton: TextView
     private lateinit var rightClickButton: TextView
@@ -78,9 +80,10 @@ class MainActivity : AppCompatActivity() {
     private var landscapeMode = LandscapeMode.SPLIT
     private var isPortrait = false
     private var softKeyboardShowing = false
+    private var isLeftButtonLocked = false
     private var settingsDialog: SettingsDialog? = null
 
-    // Auto-repeat handler for bottom [▲ 上] and [▼ 下] keyboard buttons
+    // Auto-repeat handler for bottom [▲] and [▼] keyboard buttons
     private val arrowRepeatHandler = Handler(Looper.getMainLooper())
     private var activeArrowKeyCode: Int = 0
     private val arrowRepeatRunnable = object : Runnable {
@@ -124,6 +127,7 @@ class MainActivity : AppCompatActivity() {
         trackpadView = findViewById(R.id.trackpadView)
         keyboardView = findViewById(R.id.keyboardView)
         leftClickButton = findViewById(R.id.leftClickButton)
+        leftLockButton = findViewById(R.id.leftLockButton)
         upKeyButton = findViewById(R.id.upKeyButton)
         downKeyButton = findViewById(R.id.downKeyButton)
         rightClickButton = findViewById(R.id.rightClickButton)
@@ -169,6 +173,9 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopArrowRepeat()
+        if (isLeftButtonLocked) {
+            setLeftLockState(false)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -183,6 +190,28 @@ class MainActivity : AppCompatActivity() {
     private fun stopArrowRepeat() {
         activeArrowKeyCode = 0
         arrowRepeatHandler.removeCallbacks(arrowRepeatRunnable)
+    }
+
+    private fun setLeftLockState(locked: Boolean) {
+        isLeftButtonLocked = locked
+        trackpadView.isLeftLocked = locked
+        hidManager.sendMouseButton(1, locked)
+        styleLockButton(settings.currentTheme)
+    }
+
+    private fun styleLockButton(theme: AppTheme) {
+        val density = resources.displayMetrics.density
+        if (isLeftButtonLocked) {
+            leftLockButton.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 7f * density
+                setColor(theme.accent)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
+            }
+            leftLockButton.setTextColor(Color.WHITE)
+        } else {
+            styleBottomButton(leftLockButton, theme, pressed = false)
+        }
     }
 
     private fun applyKeepScreenOn(keepOn: Boolean) {
@@ -367,6 +396,7 @@ class MainActivity : AppCompatActivity() {
         exitButton.setTextColor(theme.textSecondary)
 
         styleBottomButton(leftClickButton, theme, false)
+        styleLockButton(theme)
         styleBottomButton(upKeyButton, theme, false)
         styleBottomButton(downKeyButton, theme, false)
         styleBottomButton(rightClickButton, theme, false)
@@ -443,6 +473,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onDisconnected() {
+                if (isLeftButtonLocked) {
+                    isLeftButtonLocked = false
+                    trackpadView.isLeftLocked = false
+                    styleLockButton(settings.currentTheme)
+                }
                 statusText.text = getString(R.string.not_connected)
                 statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
             }
@@ -500,12 +535,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupQuickShortcuts() {
         btnSelectAll.setOnClickListener { v ->
+            if (isLeftButtonLocked) setLeftLockState(false)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_A, v)
         }
         btnCopy.setOnClickListener { v ->
-            sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_C, v)
+            // Release left-button drag lock right before sending Copy so OS finishes selection cleanly, then copies!
+            if (isLeftButtonLocked) {
+                setLeftLockState(false)
+            }
+            v.postDelayed({
+                sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_C, v)
+            }, 35L)
         }
         btnPaste.setOnClickListener { v ->
+            if (isLeftButtonLocked) setLeftLockState(false)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_V, v)
         }
     }
@@ -577,7 +620,6 @@ class MainActivity : AppCompatActivity() {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
                     styleBottomButton(button, theme, pressed = true)
-                    // Exact same logic as Mac keyboard's ▲ / ▼ keys: fire once immediately, then auto-repeat if held
                     hidManager.sendKeyPress(0, keyCode)
                     stopArrowRepeat()
                     activeArrowKeyCode = keyCode
@@ -603,15 +645,29 @@ class MainActivity : AppCompatActivity() {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
-                    hidManager.sendMouseButton(1, true)
+                    if (isLeftButtonLocked) {
+                        // Pressing normal Left Click cancels lock cleanly
+                        setLeftLockState(false)
+                    } else {
+                        hidManager.sendMouseButton(1, true)
+                    }
                     styleBottomButton(leftClickButton, theme, pressed = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    hidManager.sendMouseButton(1, false)
+                    if (!isLeftButtonLocked) {
+                        hidManager.sendMouseButton(1, false)
+                    }
                     styleBottomButton(leftClickButton, theme, pressed = false)
                 }
             }
             true
+        }
+
+        leftLockButton.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            setLeftLockState(!isLeftButtonLocked)
         }
 
         bindArrowRepeatButton(upKeyButton, CompactKeyboardView.HidKeyCodes.KEY_UP)
@@ -623,6 +679,9 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    if (isLeftButtonLocked) {
+                        setLeftLockState(false)
                     }
                     hidManager.sendMouseButton(2, true)
                     styleBottomButton(rightClickButton, theme, pressed = true)
@@ -724,6 +783,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupExitButton() {
         exitButton.setOnClickListener {
+            if (isLeftButtonLocked) {
+                setLeftLockState(false)
+            }
             finishAffinity()
         }
     }
@@ -846,6 +908,10 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (isLeftButtonLocked) {
+            setLeftLockState(false)
+            return
+        }
         if (isPortrait && softKeyboardShowing) {
             hideSoftKeyboard()
             return

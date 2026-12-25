@@ -27,6 +27,11 @@ class TrackpadView @JvmOverloads constructor(
 
     var listener: TrackpadListener? = null
     var sensitivity: Float = 1.4f
+    var isLeftLocked: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     private var lastX = 0f
     private var lastY = 0f
@@ -37,6 +42,8 @@ class TrackpadView @JvmOverloads constructor(
     private var pointerCount = 0
     private var lastScrollY = 0f
     private var wasTwoFinger = false
+
+    private val density = resources.displayMetrics.density
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.trackpad_bg)
@@ -49,30 +56,53 @@ class TrackpadView @JvmOverloads constructor(
         strokeWidth = 2f
     }
 
+    private val lockedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.accent)
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+    }
+
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.text_secondary)
-        textSize = 14f * resources.displayMetrics.density
+        textSize = 14f * density
+        textAlign = Paint.Align.CENTER
+    }
+
+    private val lockedLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.accent)
+        textSize = 13f * density
         textAlign = Paint.Align.CENTER
     }
 
     private val trackpadLabel: String = context.getString(R.string.trackpad_label)
+    private val lockedLabel: String = context.getString(R.string.trackpad_locked_label)
 
     fun applyTheme(theme: AppTheme) {
         bgPaint.color = theme.trackpadBg
         borderPaint.color = theme.trackpadBorder
+        lockedBorderPaint.color = theme.accent
         labelPaint.color = theme.textSecondary
+        lockedLabelPaint.color = theme.accent
         invalidate()
     }
 
     private val bounds = RectF()
-    private val cornerRadius = 12f * resources.displayMetrics.density
+    private val cornerRadius = 12f * density
 
     override fun onDraw(canvas: Canvas) {
-        bounds.set(0f, 0f, width.toFloat(), height.toFloat())
+        val pad = if (isLeftLocked) 1.5f * density else 0f
+        bounds.set(pad, pad, width.toFloat() - pad, height.toFloat() - pad)
         canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, bgPaint)
-        canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, borderPaint)
+        canvas.drawRoundRect(
+            bounds,
+            cornerRadius,
+            cornerRadius,
+            if (isLeftLocked) lockedBorderPaint else borderPaint
+        )
 
-        if (!isMoving) {
+        if (isLeftLocked) {
+            canvas.drawText(lockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
+        } else if (!isMoving) {
             canvas.drawText(trackpadLabel, width / 2f, height / 2f + labelPaint.textSize / 3f, labelPaint)
         }
     }
@@ -130,7 +160,7 @@ class TrackpadView @JvmOverloads constructor(
                 val distY = abs(event.y - touchStartY)
                 val tapThreshold = 15f
 
-                if (elapsed < 250 && distX < tapThreshold && distY < tapThreshold) {
+                if (!isLeftLocked && elapsed < 250 && distX < tapThreshold && distY < tapThreshold) {
                     if (wasTwoFinger) {
                         listener?.onTwoFingerTap()
                     } else {
