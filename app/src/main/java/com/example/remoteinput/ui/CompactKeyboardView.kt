@@ -21,6 +21,24 @@ class CompactKeyboardView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    enum class LayoutMode {
+        MAC_FULL,
+        PHONE_26,
+        NUMPAD;
+
+        companion object {
+            fun fromName(name: String): LayoutMode {
+                return entries.firstOrNull { it.name == name } ?: MAC_FULL
+            }
+        }
+    }
+
+    private enum class PhoneSubPage {
+        LETTERS,
+        SYMBOLS_1,
+        SYMBOLS_2
+    }
+
     // USB HID key codes (all within 0x00..0x65 of HID_REPORT_DESCRIPTOR)
     object HidKeyCodes {
         const val KEY_A = 0x04
@@ -117,12 +135,16 @@ class CompactKeyboardView @JvmOverloads constructor(
         CAPS,
         LSHIFT,
         RSHIFT,
+        PHONE_SHIFT,
         LCTRL,
         LOPT,
         ROPT,
         LCMD,
         RCMD,
-        EXIT_NUMPAD
+        PHONE_TO_SYM1,
+        PHONE_TO_SYM2,
+        PHONE_TO_ABC,
+        SPACER
     }
 
     data class Key(
@@ -136,13 +158,25 @@ class CompactKeyboardView @JvmOverloads constructor(
         val widthMultiplier: Float = 1f,
         val role: KeyRole = KeyRole.NORMAL,
         val repeatable: Boolean = false,
-        val isAccentHighlight: Boolean = false
+        val isAccentHighlight: Boolean = false,
+        val isFunctionalTint: Boolean = false
     ) {
+        val isPageSwitch: Boolean
+            get() = role == KeyRole.PHONE_TO_SYM1 ||
+                    role == KeyRole.PHONE_TO_SYM2 ||
+                    role == KeyRole.PHONE_TO_ABC
+
         val isModifierOrToggle: Boolean
-            get() = role != KeyRole.NORMAL &&
-                    role != KeyRole.LETTER &&
-                    role != KeyRole.DUAL_SYMBOL &&
-                    role != KeyRole.EXIT_NUMPAD
+            get() = role == KeyRole.FN ||
+                    role == KeyRole.CAPS ||
+                    role == KeyRole.LSHIFT ||
+                    role == KeyRole.RSHIFT ||
+                    role == KeyRole.PHONE_SHIFT ||
+                    role == KeyRole.LCTRL ||
+                    role == KeyRole.LOPT ||
+                    role == KeyRole.ROPT ||
+                    role == KeyRole.LCMD ||
+                    role == KeyRole.RCMD
     }
 
     private data class KeyRow(
@@ -157,22 +191,25 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     var listener: KeyboardListener? = null
-    var onNumpadModeChanged: ((Boolean) -> Unit)? = null
+    var onLayoutModeChanged: ((LayoutMode) -> Unit)? = null
 
-    // When true: ⌘ sends MOD_RCTRL (0x10) so HarmonyOS won't block it and UU Remote maps to Mac Command
     var uuRemoteCmdMode: Boolean = true
     var hapticEnabled: Boolean = true
 
-    var isNumpadMode: Boolean = false
+    private var phoneSubPage: PhoneSubPage = PhoneSubPage.LETTERS
+    private var lastPhoneShiftTapTime: Long = 0L
+
+    var layoutMode: LayoutMode = LayoutMode.MAC_FULL
         set(value) {
             if (field != value) {
                 field = value
+                phoneSubPage = PhoneSubPage.LETTERS
                 stopRepeat()
                 activePointers.clear()
                 clearTransientModifiers()
                 layoutKeys()
                 invalidate()
-                onNumpadModeChanged?.invoke(value)
+                onLayoutModeChanged?.invoke(value)
             }
         }
 
@@ -203,7 +240,7 @@ class CompactKeyboardView @JvmOverloads constructor(
         }
     }
 
-    // 1. Authentic 6-row Apple Magic Keyboard / MacBook Pro layout
+    // ==================== 1. MAC 6-ROW FULL KEYBOARD ====================
     private val fullKeyRows: List<KeyRow> = listOf(
         // Row 0: Slim Mac Function Row (esc, F1..F12, ⌦)
         KeyRow(
@@ -321,7 +358,186 @@ class CompactKeyboardView @JvmOverloads constructor(
         )
     )
 
-    // 2. Large-button 4x5 Numeric Keypad layout (sends standard top-row HID codes so NumLock state never interferes)
+    // ==================== 2. PHONE 4-ROW 26-KEY KEYBOARD (iOS / Android IME layout) ====================
+    // Notice: only 4 tall rows, large keys, centered A..L row, and Backspace (⌫) right next to M!
+    private val phoneLetterRows: List<KeyRow> = listOf(
+        // Row 0: Q W E R T Y U I O P (10 keys)
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("q", shiftLabel = "Q", keyCode = HidKeyCodes.KEY_Q, role = KeyRole.LETTER),
+                Key("w", shiftLabel = "W", keyCode = HidKeyCodes.KEY_W, role = KeyRole.LETTER),
+                Key("e", shiftLabel = "E", keyCode = HidKeyCodes.KEY_E, role = KeyRole.LETTER),
+                Key("r", shiftLabel = "R", keyCode = HidKeyCodes.KEY_R, role = KeyRole.LETTER),
+                Key("t", shiftLabel = "T", keyCode = HidKeyCodes.KEY_T, role = KeyRole.LETTER),
+                Key("y", shiftLabel = "Y", keyCode = HidKeyCodes.KEY_Y, role = KeyRole.LETTER),
+                Key("u", shiftLabel = "U", keyCode = HidKeyCodes.KEY_U, role = KeyRole.LETTER),
+                Key("i", shiftLabel = "I", keyCode = HidKeyCodes.KEY_I, role = KeyRole.LETTER),
+                Key("o", shiftLabel = "O", keyCode = HidKeyCodes.KEY_O, role = KeyRole.LETTER),
+                Key("p", shiftLabel = "P", keyCode = HidKeyCodes.KEY_P, role = KeyRole.LETTER)
+            )
+        ),
+        // Row 1: [0.5u] A S D F G H J K L [0.5u] (9 centered keys, zero dead-zone edge mapping)
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("", keyCode = HidKeyCodes.KEY_A, widthMultiplier = 0.5f, role = KeyRole.SPACER),
+                Key("a", shiftLabel = "A", keyCode = HidKeyCodes.KEY_A, role = KeyRole.LETTER),
+                Key("s", shiftLabel = "S", keyCode = HidKeyCodes.KEY_S, role = KeyRole.LETTER),
+                Key("d", shiftLabel = "D", keyCode = HidKeyCodes.KEY_D, role = KeyRole.LETTER),
+                Key("f", shiftLabel = "F", keyCode = HidKeyCodes.KEY_F, role = KeyRole.LETTER),
+                Key("g", shiftLabel = "G", keyCode = HidKeyCodes.KEY_G, role = KeyRole.LETTER),
+                Key("h", shiftLabel = "H", keyCode = HidKeyCodes.KEY_H, role = KeyRole.LETTER),
+                Key("j", shiftLabel = "J", keyCode = HidKeyCodes.KEY_J, role = KeyRole.LETTER),
+                Key("k", shiftLabel = "K", keyCode = HidKeyCodes.KEY_K, role = KeyRole.LETTER),
+                Key("l", shiftLabel = "L", keyCode = HidKeyCodes.KEY_L, role = KeyRole.LETTER),
+                Key("", keyCode = HidKeyCodes.KEY_L, widthMultiplier = 0.5f, role = KeyRole.SPACER)
+            )
+        ),
+        // Row 2: [ ⇧ ] Z X C V B N M [ ⌫ ] (Phone-style Backspace right next to M!)
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("⇧", widthMultiplier = 1.5f, role = KeyRole.PHONE_SHIFT, isFunctionalTint = true),
+                Key("z", shiftLabel = "Z", keyCode = HidKeyCodes.KEY_Z, role = KeyRole.LETTER),
+                Key("x", shiftLabel = "X", keyCode = HidKeyCodes.KEY_X, role = KeyRole.LETTER),
+                Key("c", shiftLabel = "C", keyCode = HidKeyCodes.KEY_C, role = KeyRole.LETTER),
+                Key("v", shiftLabel = "V", keyCode = HidKeyCodes.KEY_V, role = KeyRole.LETTER),
+                Key("b", shiftLabel = "B", keyCode = HidKeyCodes.KEY_B, role = KeyRole.LETTER),
+                Key("n", shiftLabel = "N", keyCode = HidKeyCodes.KEY_N, role = KeyRole.LETTER),
+                Key("m", shiftLabel = "M", keyCode = HidKeyCodes.KEY_M, role = KeyRole.LETTER),
+                Key("⌫", keyCode = HidKeyCodes.KEY_BACKSPACE, widthMultiplier = 1.5f, repeatable = true, isFunctionalTint = true)
+            )
+        ),
+        // Row 3: [ 123 ] [ ⌘ ] [ , ] [ 空格 ] [ . ] [ ⏎ 回车 ]
+        KeyRow(
+            heightWeight = 1.02f,
+            keys = listOf(
+                Key("123", widthMultiplier = 1.45f, role = KeyRole.PHONE_TO_SYM1, isFunctionalTint = true),
+                Key("⌘", widthMultiplier = 1.15f, role = KeyRole.LCMD, isFunctionalTint = true),
+                Key(",", keyCode = HidKeyCodes.KEY_COMMA, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("空格", keyCode = HidKeyCodes.KEY_SPACE, widthMultiplier = 3.85f, repeatable = true),
+                Key(".", keyCode = HidKeyCodes.KEY_PERIOD, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("⏎", subLabel = "回车", keyCode = HidKeyCodes.KEY_ENTER, widthMultiplier = 1.55f, isAccentHighlight = true, isFunctionalTint = true)
+            )
+        )
+    )
+
+    // Phone Symbol Page 1 (1..0 and common punctuation)
+    private val phoneSymbol1Rows: List<KeyRow> = listOf(
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("1", keyCode = HidKeyCodes.KEY_1),
+                Key("2", keyCode = HidKeyCodes.KEY_2),
+                Key("3", keyCode = HidKeyCodes.KEY_3),
+                Key("4", keyCode = HidKeyCodes.KEY_4),
+                Key("5", keyCode = HidKeyCodes.KEY_5),
+                Key("6", keyCode = HidKeyCodes.KEY_6),
+                Key("7", keyCode = HidKeyCodes.KEY_7),
+                Key("8", keyCode = HidKeyCodes.KEY_8),
+                Key("9", keyCode = HidKeyCodes.KEY_9),
+                Key("0", keyCode = HidKeyCodes.KEY_0)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("-", keyCode = HidKeyCodes.KEY_MINUS),
+                Key("/", keyCode = HidKeyCodes.KEY_SLASH),
+                Key(":", keyCode = HidKeyCodes.KEY_SEMICOLON, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key(";", keyCode = HidKeyCodes.KEY_SEMICOLON),
+                Key("(", keyCode = HidKeyCodes.KEY_9, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key(")", keyCode = HidKeyCodes.KEY_0, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("$", keyCode = HidKeyCodes.KEY_4, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("&", keyCode = HidKeyCodes.KEY_7, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("@", keyCode = HidKeyCodes.KEY_2, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("\"", keyCode = HidKeyCodes.KEY_APOSTROPHE, fixedModifier = HidKeyCodes.MOD_LSHIFT)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("#+=", widthMultiplier = 1.5f, role = KeyRole.PHONE_TO_SYM2, isFunctionalTint = true),
+                Key(".", keyCode = HidKeyCodes.KEY_PERIOD, widthMultiplier = 1.4f),
+                Key(",", keyCode = HidKeyCodes.KEY_COMMA, widthMultiplier = 1.4f),
+                Key("?", keyCode = HidKeyCodes.KEY_SLASH, fixedModifier = HidKeyCodes.MOD_LSHIFT, widthMultiplier = 1.4f),
+                Key("!", keyCode = HidKeyCodes.KEY_1, fixedModifier = HidKeyCodes.MOD_LSHIFT, widthMultiplier = 1.4f),
+                Key("'", keyCode = HidKeyCodes.KEY_APOSTROPHE, widthMultiplier = 1.4f),
+                Key("⌫", keyCode = HidKeyCodes.KEY_BACKSPACE, widthMultiplier = 1.5f, repeatable = true, isFunctionalTint = true)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.02f,
+            keys = listOf(
+                Key("ABC", widthMultiplier = 1.45f, role = KeyRole.PHONE_TO_ABC, isAccentHighlight = true, isFunctionalTint = true),
+                Key("⌘", widthMultiplier = 1.15f, role = KeyRole.LCMD, isFunctionalTint = true),
+                Key("_", keyCode = HidKeyCodes.KEY_MINUS, fixedModifier = HidKeyCodes.MOD_LSHIFT, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("空格", keyCode = HidKeyCodes.KEY_SPACE, widthMultiplier = 3.85f, repeatable = true),
+                Key("=", keyCode = HidKeyCodes.KEY_EQUAL, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("⏎", subLabel = "回车", keyCode = HidKeyCodes.KEY_ENTER, widthMultiplier = 1.55f, isAccentHighlight = true, isFunctionalTint = true)
+            )
+        )
+    )
+
+    // Phone Symbol Page 2 (brackets, math, coding symbols, Esc, Tab)
+    private val phoneSymbol2Rows: List<KeyRow> = listOf(
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("[", keyCode = HidKeyCodes.KEY_LEFT_BRACKET),
+                Key("]", keyCode = HidKeyCodes.KEY_RIGHT_BRACKET),
+                Key("{", keyCode = HidKeyCodes.KEY_LEFT_BRACKET, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("}", keyCode = HidKeyCodes.KEY_RIGHT_BRACKET, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("#", keyCode = HidKeyCodes.KEY_3, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("%", keyCode = HidKeyCodes.KEY_5, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("^", keyCode = HidKeyCodes.KEY_6, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("*", keyCode = HidKeyCodes.KEY_8, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("+", keyCode = HidKeyCodes.KEY_EQUAL, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("=", keyCode = HidKeyCodes.KEY_EQUAL)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("_", keyCode = HidKeyCodes.KEY_MINUS, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("\\", keyCode = HidKeyCodes.KEY_BACKSLASH),
+                Key("|", keyCode = HidKeyCodes.KEY_BACKSLASH, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("~", keyCode = HidKeyCodes.KEY_GRAVE, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("<", keyCode = HidKeyCodes.KEY_COMMA, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key(">", keyCode = HidKeyCodes.KEY_PERIOD, fixedModifier = HidKeyCodes.MOD_LSHIFT),
+                Key("`", keyCode = HidKeyCodes.KEY_GRAVE),
+                Key("◀", keyCode = HidKeyCodes.KEY_LEFT, repeatable = true),
+                Key("▶", keyCode = HidKeyCodes.KEY_RIGHT, repeatable = true),
+                Key("⌦", keyCode = HidKeyCodes.KEY_DELETE, repeatable = true)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.0f,
+            keys = listOf(
+                Key("123", widthMultiplier = 1.5f, role = KeyRole.PHONE_TO_SYM1, isFunctionalTint = true),
+                Key(".", keyCode = HidKeyCodes.KEY_PERIOD, widthMultiplier = 1.4f),
+                Key(",", keyCode = HidKeyCodes.KEY_COMMA, widthMultiplier = 1.4f),
+                Key("?", keyCode = HidKeyCodes.KEY_SLASH, fixedModifier = HidKeyCodes.MOD_LSHIFT, widthMultiplier = 1.4f),
+                Key("!", keyCode = HidKeyCodes.KEY_1, fixedModifier = HidKeyCodes.MOD_LSHIFT, widthMultiplier = 1.4f),
+                Key("'", keyCode = HidKeyCodes.KEY_APOSTROPHE, widthMultiplier = 1.4f),
+                Key("⌫", keyCode = HidKeyCodes.KEY_BACKSPACE, widthMultiplier = 1.5f, repeatable = true, isFunctionalTint = true)
+            )
+        ),
+        KeyRow(
+            heightWeight = 1.02f,
+            keys = listOf(
+                Key("ABC", widthMultiplier = 1.45f, role = KeyRole.PHONE_TO_ABC, isAccentHighlight = true, isFunctionalTint = true),
+                Key("⌘", widthMultiplier = 1.15f, role = KeyRole.LCMD, isFunctionalTint = true),
+                Key("esc", keyCode = HidKeyCodes.KEY_ESCAPE, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("空格", keyCode = HidKeyCodes.KEY_SPACE, widthMultiplier = 3.85f, repeatable = true),
+                Key("⇥", keyCode = HidKeyCodes.KEY_TAB, widthMultiplier = 1.0f, isFunctionalTint = true),
+                Key("⏎", subLabel = "回车", keyCode = HidKeyCodes.KEY_ENTER, widthMultiplier = 1.55f, isAccentHighlight = true, isFunctionalTint = true)
+            )
+        )
+    )
+
+    // ==================== 3. LARGE 4x5 NUMERIC KEYPAD ====================
     private val numpadKeyRows: List<KeyRow> = listOf(
         // Row 0: esc | / | * | ⌫ 退格
         KeyRow(
@@ -375,17 +591,26 @@ class CompactKeyboardView @JvmOverloads constructor(
         )
     )
 
-    private data class KeyRect(val key: Key, val rect: RectF, val rowHeight: Float)
+    private data class KeyRect(val key: Key, val rect: RectF, val hitRect: RectF, val rowHeight: Float)
     private val keyRects = mutableListOf<KeyRect>()
 
     private val density = resources.displayMetrics.density
     private val fullKeyPadding = 1.8f * density
+    private val phoneKeyPaddingX = 2.4f * density
+    private val phoneKeyPaddingY = 3.4f * density
     private val numpadKeyPadding = 3.2f * density
+
     private val fullKeyRadius = 5f * density
+    private val phoneKeyRadius = 7f * density
     private val numpadKeyRadius = 8f * density
 
     private val keyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.key_bg)
+        style = Paint.Style.FILL
+    }
+
+    private val keyFuncBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.surface_dark)
         style = Paint.Style.FILL
     }
 
@@ -416,12 +641,20 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private val capsDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#34C759") // Apple MacBook Caps Lock green indicator LED
+        color = Color.parseColor("#34C759") // Apple Caps Lock green indicator LED
         style = Paint.Style.FILL
+    }
+
+    private fun blendDarker(c1: Int, c2: Int): Int {
+        val r = (Color.red(c1) * 55 + Color.red(c2) * 45) / 100
+        val g = (Color.green(c1) * 55 + Color.green(c2) * 45) / 100
+        val b = (Color.blue(c1) * 55 + Color.blue(c2) * 45) / 100
+        return Color.rgb(r, g, b)
     }
 
     fun applyTheme(theme: AppTheme) {
         keyBgPaint.color = theme.keyBg
+        keyFuncBgPaint.color = blendDarker(theme.surface, theme.keyBg)
         keyPressedPaint.color = theme.keyPressed
         keyActivePaint.color = theme.accent
         keyBorderPaint.color = theme.accent
@@ -435,12 +668,33 @@ class CompactKeyboardView @JvmOverloads constructor(
         layoutKeys()
     }
 
+    private fun currentRows(): List<KeyRow> {
+        return when (layoutMode) {
+            LayoutMode.MAC_FULL -> fullKeyRows
+            LayoutMode.NUMPAD -> numpadKeyRows
+            LayoutMode.PHONE_26 -> when (phoneSubPage) {
+                PhoneSubPage.LETTERS -> phoneLetterRows
+                PhoneSubPage.SYMBOLS_1 -> phoneSymbol1Rows
+                PhoneSubPage.SYMBOLS_2 -> phoneSymbol2Rows
+            }
+        }
+    }
+
     private fun layoutKeys() {
         keyRects.clear()
         if (width <= 0 || height <= 0) return
 
-        val activeRows = if (isNumpadMode) numpadKeyRows else fullKeyRows
-        val pad = if (isNumpadMode) numpadKeyPadding else fullKeyPadding
+        val activeRows = currentRows()
+        val padX = when (layoutMode) {
+            LayoutMode.MAC_FULL -> fullKeyPadding
+            LayoutMode.PHONE_26 -> phoneKeyPaddingX
+            LayoutMode.NUMPAD -> numpadKeyPadding
+        }
+        val padY = when (layoutMode) {
+            LayoutMode.MAC_FULL -> fullKeyPadding
+            LayoutMode.PHONE_26 -> phoneKeyPaddingY
+            LayoutMode.NUMPAD -> numpadKeyPadding
+        }
 
         val totalHeightWeight = activeRows.sumOf { it.heightWeight.toDouble() }.toFloat()
         val unitHeight = height.toFloat() / totalHeightWeight
@@ -454,13 +708,14 @@ class CompactKeyboardView @JvmOverloads constructor(
 
             for (key in row.keys) {
                 val keyW = unitWidth * key.widthMultiplier
-                val rect = RectF(
-                    currentX + pad,
-                    currentY + pad,
-                    currentX + keyW - pad,
-                    currentY + rowH - pad
+                val hitRect = RectF(currentX, currentY, currentX + keyW, currentY + rowH)
+                val drawRect = RectF(
+                    currentX + padX,
+                    currentY + padY,
+                    currentX + keyW - padX,
+                    currentY + rowH - padY
                 )
-                keyRects.add(KeyRect(key, rect, rowH))
+                keyRects.add(KeyRect(key, drawRect, hitRect, rowH))
                 currentX += keyW
             }
             currentY += rowH
@@ -488,40 +743,49 @@ class CompactKeyboardView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val pressedSet = activePointers.values.toSet()
         val upperLetters = isShiftOn xor capsActive
-        val radius = if (isNumpadMode) numpadKeyRadius else fullKeyRadius
+        val radius = when (layoutMode) {
+            LayoutMode.MAC_FULL -> fullKeyRadius
+            LayoutMode.PHONE_26 -> phoneKeyRadius
+            LayoutMode.NUMPAD -> numpadKeyRadius
+        }
 
-        for ((key, rect, rowH) in keyRects) {
+        for ((key, rect, _, rowH) in keyRects) {
+            // Invisible half-key edge spacers on Phone Row 2 (A..L)
+            if (key.role == KeyRole.SPACER) continue
+
             val isPressed = key in pressedSet
             val isActive = isRoleActive(key.role)
 
             val bg = when {
                 isPressed -> keyPressedPaint
                 isActive && key.role != KeyRole.CAPS -> keyActivePaint
+                layoutMode == LayoutMode.PHONE_26 && key.isFunctionalTint -> keyFuncBgPaint
                 else -> keyBgPaint
             }
             canvas.drawRoundRect(rect, radius, radius, bg)
 
-            // Subtle accent outline on ABC / Return keys in Numpad mode
-            if (isNumpadMode && key.isAccentHighlight && !isPressed) {
+            if ((layoutMode == LayoutMode.NUMPAD || layoutMode == LayoutMode.PHONE_26) &&
+                key.isAccentHighlight && !isPressed
+            ) {
                 canvas.drawRoundRect(rect, radius, radius, keyBorderPaint)
             }
 
-            // Draw MacBook green LED dot on Caps Lock when active
-            if (!isNumpadMode && key.role == KeyRole.CAPS && capsActive) {
-                val dotR = 2.6f * density
-                canvas.drawCircle(rect.left + 5.5f * density, rect.top + 5.5f * density, dotR, capsDotPaint)
+            // Green Caps Lock indicator dot (on Mac ⇪ caps OR Phone ⇧ when double-tapped to Caps Lock!)
+            if ((key.role == KeyRole.CAPS || key.role == KeyRole.PHONE_SHIFT) && capsActive) {
+                val dotR = 2.8f * density
+                canvas.drawCircle(rect.left + 6f * density, rect.top + 6f * density, dotR, capsDotPaint)
             }
 
             val maxTextW = rect.width() - 4f * density
 
-            // 1. If fn is active and key has fnLabel (e.g. Home / End / PgUp / PgDn / ⌦)
-            if (!isNumpadMode && fnActive && key.fnLabel.isNotEmpty()) {
+            // 1. Mac fn labels
+            if (layoutMode == LayoutMode.MAC_FULL && fnActive && key.fnLabel.isNotEmpty()) {
                 val size = rowH * 0.30f
                 drawFittedText(canvas, key.fnLabel, rect.centerX(), rect.centerY() + size * 0.35f, maxTextW, size, keyTextPaint)
                 continue
             }
 
-            // 2. Dual-legend Mac number/symbol keys (top small shifted symbol + bottom primary symbol)
+            // 2. Dual-legend Mac number/symbol keys
             if (key.role == KeyRole.DUAL_SYMBOL) {
                 val topText = if (isShiftOn) key.label else key.shiftLabel
                 val mainText = if (isShiftOn) key.shiftLabel else key.label
@@ -533,28 +797,33 @@ class CompactKeyboardView @JvmOverloads constructor(
                 continue
             }
 
-            // 3. Keys with stacked primary symbol + small subtitle (e.g. ⌘ + command, or Numpad ⌫ + 退格 / ABC + 返回)
+            // 3. Stacked symbol + subtitle keys
             if (key.subLabel.isNotEmpty()) {
-                val symSize = if (isNumpadMode) rowH * 0.34f else rowH * 0.31f
-                val subSize = if (isNumpadMode) rowH * 0.20f else rowH * 0.19f
+                val isLargeMode = layoutMode != LayoutMode.MAC_FULL
+                val symSize = if (isLargeMode) rowH * 0.33f else rowH * 0.31f
+                val subSize = if (isLargeMode) rowH * 0.19f else rowH * 0.19f
                 val subPaint = if (isActive && key.role != KeyRole.CAPS) keyTextPaint else subTextPaint
-                val topOffset = if (isNumpadMode) 0.46f else 0.48f
-                val botOffset = if (isNumpadMode) 0.16f else 0.14f
+                val topOffset = if (isLargeMode) 0.46f else 0.48f
+                val botOffset = if (isLargeMode) 0.16f else 0.14f
                 drawFittedText(canvas, key.label, rect.centerX(), rect.top + rowH * topOffset, maxTextW, symSize, keyTextPaint)
                 drawFittedText(canvas, key.subLabel, rect.centerX(), rect.bottom - rowH * botOffset, maxTextW, subSize, subPaint)
                 continue
             }
 
-            // 4. Letter keys, large Numpad digits, & single-label keys
-            val displayLabel = when (key.role) {
-                KeyRole.LETTER -> if (upperLetters) key.shiftLabel else key.label
+            // 4. Letters, Phone keys, Numpad digits, single-label keys
+            val displayLabel = when {
+                key.role == KeyRole.LETTER -> if (upperLetters) key.shiftLabel else key.label
+                key.role == KeyRole.PHONE_SHIFT && capsActive -> "⇪"
                 else -> key.label
             }
-            val baseSize = when {
-                isNumpadMode && displayLabel.length == 1 -> rowH * 0.42f
-                isNumpadMode -> rowH * 0.32f
-                displayLabel.length >= 3 -> rowH * 0.28f
-                else -> rowH * 0.35f
+            val baseSize = when (layoutMode) {
+                LayoutMode.NUMPAD -> if (displayLabel.length == 1) rowH * 0.42f else rowH * 0.32f
+                LayoutMode.PHONE_26 -> when {
+                    displayLabel.length == 1 -> rowH * 0.39f
+                    displayLabel.length == 2 -> rowH * 0.28f
+                    else -> rowH * 0.26f
+                }
+                LayoutMode.MAC_FULL -> if (displayLabel.length >= 3) rowH * 0.28f else rowH * 0.35f
             }
             drawFittedText(canvas, displayLabel, rect.centerX(), rect.centerY() + baseSize * 0.35f, maxTextW, baseSize, keyTextPaint)
         }
@@ -566,6 +835,7 @@ class CompactKeyboardView @JvmOverloads constructor(
             KeyRole.CAPS -> capsActive
             KeyRole.LSHIFT -> lShiftActive
             KeyRole.RSHIFT -> rShiftActive
+            KeyRole.PHONE_SHIFT -> lShiftActive || capsActive
             KeyRole.LCTRL -> ctrlActive
             KeyRole.LOPT -> lOptActive
             KeyRole.ROPT -> rOptActive
@@ -590,6 +860,25 @@ class CompactKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun handlePhoneShiftTap() {
+        val now = System.currentTimeMillis()
+        if (capsActive) {
+            // Single tap when Caps Lock is on -> turn off both Caps Lock and Shift
+            capsActive = false
+            lShiftActive = false
+            lastPhoneShiftTapTime = 0L
+        } else if (lShiftActive && now - lastPhoneShiftTapTime < 360L) {
+            // Double-tap on Phone Shift -> lock Caps Lock ON (just like iOS/Android phone keyboards!)
+            lShiftActive = false
+            capsActive = true
+            lastPhoneShiftTapTime = 0L
+        } else {
+            // Toggle one-shot uppercase Shift
+            lShiftActive = !lShiftActive
+            lastPhoneShiftTapTime = if (lShiftActive) now else 0L
+        }
+    }
+
     private fun clearTransientModifiers() {
         fnActive = false
         lShiftActive = false
@@ -602,14 +891,14 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private fun computeModifiersForKey(key: Key): Int {
-        if (isNumpadMode) {
+        if (layoutMode == LayoutMode.NUMPAD) {
             return key.fixedModifier
         }
         var mod = key.fixedModifier
         if (lShiftActive) mod = mod or HidKeyCodes.MOD_LSHIFT
         if (rShiftActive) mod = mod or HidKeyCodes.MOD_RSHIFT
-        // Apply Caps Lock to letters only (invert Shift on letters, exact Mac behavior)
-        if (capsActive && key.role == KeyRole.LETTER) {
+        // Apply Caps Lock to letters (or edge spacer mapped to A / L)
+        if (capsActive && (key.role == KeyRole.LETTER || key.role == KeyRole.SPACER)) {
             mod = if (isShiftOn) {
                 mod and (HidKeyCodes.MOD_LSHIFT or HidKeyCodes.MOD_RSHIFT).inv()
             } else {
@@ -635,7 +924,9 @@ class CompactKeyboardView @JvmOverloads constructor(
 
     private fun releaseOneShotModifiersNotHeld() {
         if (fnActive && !isRoleHeldByPointer(KeyRole.FN)) fnActive = false
-        if (lShiftActive && !isRoleHeldByPointer(KeyRole.LSHIFT)) lShiftActive = false
+        if (lShiftActive && !isRoleHeldByPointer(KeyRole.LSHIFT) && !isRoleHeldByPointer(KeyRole.PHONE_SHIFT)) {
+            lShiftActive = false
+        }
         if (rShiftActive && !isRoleHeldByPointer(KeyRole.RSHIFT)) rShiftActive = false
         if (ctrlActive && !isRoleHeldByPointer(KeyRole.LCTRL)) ctrlActive = false
         if (lOptActive && !isRoleHeldByPointer(KeyRole.LOPT)) lOptActive = false
@@ -645,12 +936,12 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private fun fireNormalKey(key: Key, autoReleaseModifiers: Boolean) {
-        val code = if (!isNumpadMode && fnActive && key.fnKeyCode != 0) key.fnKeyCode else key.keyCode
+        val code = if (layoutMode == LayoutMode.MAC_FULL && fnActive && key.fnKeyCode != 0) key.fnKeyCode else key.keyCode
         if (code == 0) return
         val mod = computeModifiersForKey(key)
         listener?.onKeyPress(mod, code)
         modifierUsedWhileHeld = true
-        if (autoReleaseModifiers && !isNumpadMode) {
+        if (autoReleaseModifiers && layoutMode != LayoutMode.NUMPAD) {
             releaseOneShotModifiersNotHeld()
         }
     }
@@ -667,8 +958,15 @@ class CompactKeyboardView @JvmOverloads constructor(
     }
 
     private fun findKeyAt(x: Float, y: Float): Key? {
-        for ((key, rect, _) in keyRects) {
-            if (rect.contains(x, y)) return key
+        for ((key, _, hitRect, _) in keyRects) {
+            if (hitRect.contains(x, y)) {
+                // If user taps the 0.5u outer margin next to 'a' or 'l' on Phone Keyboard, resolve directly to the neighbor key!
+                if (key.role == KeyRole.SPACER) {
+                    val targetCode = key.keyCode
+                    return keyRects.firstOrNull { it.key.role == KeyRole.LETTER && it.key.keyCode == targetCode }?.key
+                }
+                return key
+            }
         }
         return null
     }
@@ -682,14 +980,25 @@ class CompactKeyboardView @JvmOverloads constructor(
                 val key = findKeyAt(event.getX(idx), event.getY(idx)) ?: return true
                 triggerHaptic()
 
-                if (key.role == KeyRole.EXIT_NUMPAD) {
-                    isNumpadMode = false
+                if (key.isPageSwitch) {
+                    stopRepeat()
+                    activePointers.clear()
+                    phoneSubPage = when (key.role) {
+                        KeyRole.PHONE_TO_SYM1 -> PhoneSubPage.SYMBOLS_1
+                        KeyRole.PHONE_TO_SYM2 -> PhoneSubPage.SYMBOLS_2
+                        else -> PhoneSubPage.LETTERS
+                    }
+                    layoutKeys()
+                    invalidate()
                     return true
                 }
 
                 activePointers[pid] = key
 
-                if (key.isModifierOrToggle) {
+                if (key.role == KeyRole.PHONE_SHIFT) {
+                    handlePhoneShiftTap()
+                    modifierUsedWhileHeld = false
+                } else if (key.isModifierOrToggle) {
                     val currentlyActive = isRoleActive(key.role)
                     toggleRole(key.role, !currentlyActive)
                     if (!currentlyActive) {
@@ -715,8 +1024,14 @@ class CompactKeyboardView @JvmOverloads constructor(
                     if (released == repeatKey) {
                         stopRepeat()
                     }
-                    if (released.isModifierOrToggle && released.role != KeyRole.CAPS && modifierUsedWhileHeld) {
+                    if (released.isModifierOrToggle &&
+                        released.role != KeyRole.CAPS &&
+                        released.role != KeyRole.PHONE_SHIFT &&
+                        modifierUsedWhileHeld
+                    ) {
                         toggleRole(released.role, false)
+                    } else if (released.role == KeyRole.PHONE_SHIFT && !capsActive && modifierUsedWhileHeld) {
+                        lShiftActive = false
                     }
                 }
                 if (activePointers.isEmpty()) {

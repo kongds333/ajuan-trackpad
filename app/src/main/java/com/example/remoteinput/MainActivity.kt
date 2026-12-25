@@ -36,6 +36,7 @@ import com.example.remoteinput.settings.AppTheme
 import com.example.remoteinput.settings.SettingsDialog
 import com.example.remoteinput.settings.SettingsManager
 import com.example.remoteinput.ui.CompactKeyboardView
+import com.example.remoteinput.ui.CompactKeyboardView.LayoutMode
 import com.example.remoteinput.ui.HidKeyMapper
 import com.example.remoteinput.ui.TrackpadView
 
@@ -61,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSelectAll: Button
     private lateinit var btnCopy: Button
     private lateinit var btnPaste: Button
+    private lateinit var btnPhoneKbToggle: Button
     private lateinit var btnNumpadToggle: Button
     private lateinit var swapSideButton: Button
     private lateinit var fullscreenTpButton: Button
@@ -71,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var leftLockButton: TextView
     private lateinit var upKeyButton: TextView
     private lateinit var downKeyButton: TextView
+    private lateinit var rightLockButton: TextView
     private lateinit var rightClickButton: TextView
     private lateinit var trackpadContainer: LinearLayout
     private lateinit var mainContent: LinearLayout
@@ -81,7 +84,8 @@ class MainActivity : AppCompatActivity() {
     private var landscapeMode = LandscapeMode.SPLIT
     private var isPortrait = false
     private var softKeyboardShowing = false
-    private var isLeftButtonLocked = false
+    // 0 = unlocked, 1 = left mouse button locked, 2 = right mouse button locked
+    private var lockedMouseButton: Int = 0
     private var settingsDialog: SettingsDialog? = null
 
     // Auto-repeat handler for bottom [▲] and [▼] keyboard buttons
@@ -120,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         btnSelectAll = findViewById(R.id.btnSelectAll)
         btnCopy = findViewById(R.id.btnCopy)
         btnPaste = findViewById(R.id.btnPaste)
+        btnPhoneKbToggle = findViewById(R.id.btnPhoneKbToggle)
         btnNumpadToggle = findViewById(R.id.btnNumpadToggle)
         swapSideButton = findViewById(R.id.swapSideButton)
         fullscreenTpButton = findViewById(R.id.fullscreenTpButton)
@@ -132,6 +137,7 @@ class MainActivity : AppCompatActivity() {
         leftLockButton = findViewById(R.id.leftLockButton)
         upKeyButton = findViewById(R.id.upKeyButton)
         downKeyButton = findViewById(R.id.downKeyButton)
+        rightLockButton = findViewById(R.id.rightLockButton)
         rightClickButton = findViewById(R.id.rightClickButton)
         trackpadContainer = findViewById(R.id.trackpadContainer)
         mainContent = findViewById(R.id.mainContent)
@@ -143,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         trackpadView.naturalScroll = settings.naturalScroll
         keyboardView.uuRemoteCmdMode = settings.uuRemoteCmdMode
         keyboardView.hapticEnabled = settings.hapticEnabled
+        keyboardView.layoutMode = LayoutMode.fromName(settings.keyboardLayoutMode)
         applyKeepScreenOn(settings.keepScreenOn)
 
         setupTrackpad()
@@ -176,8 +183,8 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopArrowRepeat()
-        if (isLeftButtonLocked) {
-            setLeftLockState(false)
+        if (lockedMouseButton != 0) {
+            setMouseLockMode(0)
         }
     }
 
@@ -195,26 +202,39 @@ class MainActivity : AppCompatActivity() {
         arrowRepeatHandler.removeCallbacks(arrowRepeatRunnable)
     }
 
-    private fun setLeftLockState(locked: Boolean) {
-        isLeftButtonLocked = locked
-        trackpadView.isLeftLocked = locked
-        hidManager.sendMouseButton(1, locked)
-        styleLockButton(settings.currentTheme)
+    private fun setMouseLockMode(newButton: Int) {
+        val prev = lockedMouseButton
+        if (prev != 0 && prev != newButton) {
+            hidManager.sendMouseButton(prev, false)
+        }
+        lockedMouseButton = newButton
+        trackpadView.lockedButton = newButton
+        if (newButton != 0) {
+            hidManager.sendMouseButton(newButton, true)
+        } else if (prev != 0) {
+            hidManager.sendMouseButton(prev, false)
+        }
+        styleLockButtons(settings.currentTheme)
     }
 
-    private fun styleLockButton(theme: AppTheme) {
+    private fun styleSingleLockButton(tv: TextView, isLocked: Boolean, theme: AppTheme) {
         val density = resources.displayMetrics.density
-        if (isLeftButtonLocked) {
-            leftLockButton.background = GradientDrawable().apply {
+        if (isLocked) {
+            tv.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 7f * density
                 setColor(theme.accent)
                 setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
-            leftLockButton.setTextColor(Color.WHITE)
+            tv.setTextColor(Color.WHITE)
         } else {
-            styleBottomButton(leftLockButton, theme, pressed = false)
+            styleBottomButton(tv, theme, pressed = false)
         }
+    }
+
+    private fun styleLockButtons(theme: AppTheme) {
+        styleSingleLockButton(leftLockButton, lockedMouseButton == 1, theme)
+        styleSingleLockButton(rightLockButton, lockedMouseButton == 2, theme)
     }
 
     private fun applyKeepScreenOn(keepOn: Boolean) {
@@ -242,6 +262,7 @@ class MainActivity : AppCompatActivity() {
             landscapeMode = LandscapeMode.SPLIT
             softKeyboardShowing = false
 
+            btnPhoneKbToggle.visibility = View.GONE
             btnNumpadToggle.visibility = View.GONE
             swapSideButton.visibility = View.GONE
             fullscreenTpButton.visibility = View.GONE
@@ -249,6 +270,7 @@ class MainActivity : AppCompatActivity() {
             fullscreenKbButton.text = "键盘"
         } else {
             hideSoftKeyboard()
+            btnPhoneKbToggle.visibility = View.VISIBLE
             btnNumpadToggle.visibility = View.VISIBLE
             mainContent.orientation = LinearLayout.HORIZONTAL
             softKeyboardShowing = false
@@ -371,33 +393,37 @@ class MainActivity : AppCompatActivity() {
         tv.setTextColor(theme.keyText)
     }
 
-    private fun styleShortcutPill(btn: Button, theme: AppTheme) {
+    private fun styleShortcutPill(btn: Button, theme: AppTheme, active: Boolean = false) {
         val density = resources.displayMetrics.density
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 6f * density
-            setColor(theme.keyBg)
-            setStroke((1f * density).toInt().coerceAtLeast(1), theme.trackpadBorder)
-        }
-        btn.background = bg
-        btn.setTextColor(theme.keyText)
-    }
-
-    private fun updateNumpadToggleAppearance(theme: AppTheme = settings.currentTheme) {
-        val density = resources.displayMetrics.density
-        val active = keyboardView.isNumpadMode
-        btnNumpadToggle.text = if (active) "全键盘" else "小键盘"
         if (active) {
-            btnNumpadToggle.background = GradientDrawable().apply {
+            btn.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 6f * density
                 setColor(theme.accent)
                 setStroke((1f * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
-            btnNumpadToggle.setTextColor(Color.WHITE)
+            btn.setTextColor(Color.WHITE)
         } else {
-            styleShortcutPill(btnNumpadToggle, theme)
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 6f * density
+                setColor(theme.keyBg)
+                setStroke((1f * density).toInt().coerceAtLeast(1), theme.trackpadBorder)
+            }
+            btn.setTextColor(theme.keyText)
         }
+    }
+
+    private fun updateKeyboardModeButtons(theme: AppTheme = settings.currentTheme) {
+        val mode = keyboardView.layoutMode
+        val phoneActive = mode == LayoutMode.PHONE_26
+        val numpadActive = mode == LayoutMode.NUMPAD
+
+        btnPhoneKbToggle.text = if (phoneActive) "Mac键盘" else "手机键盘"
+        btnNumpadToggle.text = if (numpadActive) "Mac键盘" else "小键盘"
+
+        styleShortcutPill(btnPhoneKbToggle, theme, active = phoneActive)
+        styleShortcutPill(btnNumpadToggle, theme, active = numpadActive)
     }
 
     private fun applyTheme(theme: AppTheme) {
@@ -410,7 +436,7 @@ class MainActivity : AppCompatActivity() {
         styleShortcutPill(btnSelectAll, theme)
         styleShortcutPill(btnCopy, theme)
         styleShortcutPill(btnPaste, theme)
-        updateNumpadToggleAppearance(theme)
+        updateKeyboardModeButtons(theme)
 
         swapSideButton.setTextColor(theme.accent)
         fullscreenTpButton.setTextColor(theme.accent)
@@ -419,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         exitButton.setTextColor(theme.textSecondary)
 
         styleBottomButton(leftClickButton, theme, false)
-        styleLockButton(theme)
+        styleLockButtons(theme)
         styleBottomButton(upKeyButton, theme, false)
         styleBottomButton(downKeyButton, theme, false)
         styleBottomButton(rightClickButton, theme, false)
@@ -496,10 +522,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onDisconnected() {
-                if (isLeftButtonLocked) {
-                    isLeftButtonLocked = false
-                    trackpadView.isLeftLocked = false
-                    styleLockButton(settings.currentTheme)
+                if (lockedMouseButton != 0) {
+                    lockedMouseButton = 0
+                    trackpadView.lockedButton = 0
+                    styleLockButtons(settings.currentTheme)
                 }
                 statusText.text = getString(R.string.not_connected)
                 statusDot.setBackgroundColor(getColor(R.color.status_disconnected))
@@ -556,37 +582,50 @@ class MainActivity : AppCompatActivity() {
         hidManager.sendKeyPress(cmdMod, keyCode)
     }
 
+    private fun switchKeyboardLayout(target: LayoutMode) {
+        if (!isPortrait && landscapeMode == LandscapeMode.FULL_TRACKPAD) {
+            landscapeMode = LandscapeMode.SPLIT
+            applyLandscapeMode()
+            keyboardView.layoutMode = target
+        } else {
+            keyboardView.layoutMode = if (keyboardView.layoutMode == target) {
+                LayoutMode.MAC_FULL
+            } else {
+                target
+            }
+        }
+        settings.keyboardLayoutMode = keyboardView.layoutMode.name
+        updateKeyboardModeButtons()
+    }
+
     private fun setupQuickShortcuts() {
         btnSelectAll.setOnClickListener { v ->
-            if (isLeftButtonLocked) setLeftLockState(false)
+            if (lockedMouseButton != 0) setMouseLockMode(0)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_A, v)
         }
         btnCopy.setOnClickListener { v ->
-            // Release left-button drag lock right before sending Copy so OS finishes selection cleanly, then copies!
-            if (isLeftButtonLocked) {
-                setLeftLockState(false)
+            if (lockedMouseButton != 0) {
+                setMouseLockMode(0)
             }
             v.postDelayed({
                 sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_C, v)
             }, 35L)
         }
         btnPaste.setOnClickListener { v ->
-            if (isLeftButtonLocked) setLeftLockState(false)
+            if (lockedMouseButton != 0) setMouseLockMode(0)
             sendMacCmdShortcut(CompactKeyboardView.HidKeyCodes.KEY_V, v)
+        }
+        btnPhoneKbToggle.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            switchKeyboardLayout(LayoutMode.PHONE_26)
         }
         btnNumpadToggle.setOnClickListener { v ->
             if (settings.hapticEnabled) {
                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             }
-            if (!isPortrait && landscapeMode == LandscapeMode.FULL_TRACKPAD) {
-                // If keyboard was hidden in Full Trackpad mode, bring back Split mode directly into Numpad
-                landscapeMode = LandscapeMode.SPLIT
-                applyLandscapeMode()
-                keyboardView.isNumpadMode = true
-            } else {
-                keyboardView.isNumpadMode = !keyboardView.isNumpadMode
-            }
-            updateNumpadToggleAppearance()
+            switchKeyboardLayout(LayoutMode.NUMPAD)
         }
     }
 
@@ -632,8 +671,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupKeyboard() {
-        keyboardView.onNumpadModeChanged = { _ ->
-            updateNumpadToggleAppearance()
+        keyboardView.onLayoutModeChanged = { mode ->
+            settings.keyboardLayoutMode = mode.name
+            updateKeyboardModeButtons()
         }
         keyboardView.listener = object : CompactKeyboardView.KeyboardListener {
             override fun onKeyPress(modifier: Int, keyCode: Int) {
@@ -685,16 +725,15 @@ class MainActivity : AppCompatActivity() {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
-                    if (isLeftButtonLocked) {
-                        // Pressing normal Left Click cancels lock cleanly
-                        setLeftLockState(false)
+                    if (lockedMouseButton != 0) {
+                        setMouseLockMode(0)
                     } else {
                         hidManager.sendMouseButton(1, true)
                     }
                     styleBottomButton(leftClickButton, theme, pressed = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!isLeftButtonLocked) {
+                    if (lockedMouseButton == 0) {
                         hidManager.sendMouseButton(1, false)
                     }
                     styleBottomButton(leftClickButton, theme, pressed = false)
@@ -707,11 +746,18 @@ class MainActivity : AppCompatActivity() {
             if (settings.hapticEnabled) {
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             }
-            setLeftLockState(!isLeftButtonLocked)
+            setMouseLockMode(if (lockedMouseButton == 1) 0 else 1)
         }
 
         bindArrowRepeatButton(upKeyButton, CompactKeyboardView.HidKeyCodes.KEY_UP)
         bindArrowRepeatButton(downKeyButton, CompactKeyboardView.HidKeyCodes.KEY_DOWN)
+
+        rightLockButton.setOnClickListener { v ->
+            if (settings.hapticEnabled) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            setMouseLockMode(if (lockedMouseButton == 2) 0 else 2)
+        }
 
         rightClickButton.setOnTouchListener { v, event ->
             val theme = settings.currentTheme
@@ -720,14 +766,17 @@ class MainActivity : AppCompatActivity() {
                     if (settings.hapticEnabled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
-                    if (isLeftButtonLocked) {
-                        setLeftLockState(false)
+                    if (lockedMouseButton != 0) {
+                        setMouseLockMode(0)
+                    } else {
+                        hidManager.sendMouseButton(2, true)
                     }
-                    hidManager.sendMouseButton(2, true)
                     styleBottomButton(rightClickButton, theme, pressed = true)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    hidManager.sendMouseButton(2, false)
+                    if (lockedMouseButton == 0) {
+                        hidManager.sendMouseButton(2, false)
+                    }
                     styleBottomButton(rightClickButton, theme, pressed = false)
                 }
             }
@@ -826,8 +875,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupExitButton() {
         exitButton.setOnClickListener {
-            if (isLeftButtonLocked) {
-                setLeftLockState(false)
+            if (lockedMouseButton != 0) {
+                setMouseLockMode(0)
             }
             finishAffinity()
         }
@@ -951,8 +1000,8 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (isLeftButtonLocked) {
-            setLeftLockState(false)
+        if (lockedMouseButton != 0) {
+            setMouseLockMode(0)
             return
         }
         if (isPortrait && softKeyboardShowing) {

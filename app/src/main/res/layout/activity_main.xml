@@ -31,10 +31,10 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:minWidth="0dp"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp" />
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp" />
 
-            <!-- Quick Mac Shortcuts: Select All / Copy / Paste / Numpad -->
+            <!-- Quick Mac Shortcuts & Keyboard Mode Switchers -->
             <LinearLayout
                 android:id="@+id/quickShortcutBar"
                 android:layout_width="wrap_content"
@@ -56,8 +56,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnCopy"
@@ -72,8 +72,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnPaste"
@@ -88,8 +88,24 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
+
+                <Button
+                    android:id="@+id/btnPhoneKbToggle"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="3dp"
+                    android:text="手机键盘"
+                    android:textColor="@color/key_text"
+                    android:textSize="11sp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
 
                 <Button
                     android:id="@+id/btnNumpadToggle"
@@ -103,8 +119,8 @@
                     android:minHeight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp" />
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp" />
             </LinearLayout>
 
             <!-- Centered status: dot + text (clickable to connect) -->
@@ -115,8 +131,8 @@
                 android:layout_weight="1"
                 android:orientation="horizontal"
                 android:gravity="center"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:clickable="true"
                 android:focusable="true">
 
@@ -155,8 +171,8 @@
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp" />
 
                 <!-- Fullscreen Trackpad toggle (landscape) -->
                 <Button
@@ -168,8 +184,8 @@
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp" />
 
                 <!-- Fullscreen Keyboard toggle (landscape) or Soft KB toggle (portrait) -->
                 <Button
@@ -181,8 +197,8 @@
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp" />
 
                 <!-- Settings button -->
                 <Button
@@ -195,13 +211,13 @@
                     android:textColor="@color/accent"
                     android:textSize="12sp"
                     android:minWidth="0dp"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp" />
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Main content: default trackpad left, Mac keyboard / Numpad right -->
+    <!-- Main content: default trackpad left, keyboard right -->
     <LinearLayout
         android:id="@+id/mainContent"
         android:layout_width="match_parent"
@@ -210,7 +226,7 @@
         android:orientation="horizontal"
         android:padding="4dp">
 
-        <!-- Trackpad module (Full Trackpad + Bottom [左键] [🔒] [▲] [▼] [右键] row) -->
+        <!-- Trackpad module (Full Trackpad + Symmetric 6-button bottom bar) -->
         <LinearLayout
             android:id="@+id/trackpadContainer"
             android:layout_width="0dp"
@@ -225,7 +241,7 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <!-- Bottom row: [ 左键 ] [ 🔒 ] [ ▲ ] [ ▼ ] [ 右键 ] -->
+            <!-- Symmetric 6-button bottom bar: [ 左键 ] [ 🔒 ] [ ▲ ] [ ▼ ] [ 🔒 ] [ 右键 ] -->
             <LinearLayout
                 android:id="@+id/mouseButtons"
                 android:layout_width="match_parent"
@@ -237,7 +253,7 @@
                     android:id="@+id/leftClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.15"
+                    android:layout_weight="1.1"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_click"
@@ -249,20 +265,20 @@
                     android:id="@+id/leftLockButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.85"
+                    android:layout_weight="0.78"
                     android:layout_marginStart="2dp"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:text="@string/left_lock"
                     android:textColor="@color/key_text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:background="@color/key_bg" />
 
                 <TextView
                     android:id="@+id/upKeyButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.85"
+                    android:layout_weight="0.78"
                     android:layout_marginStart="2dp"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
@@ -275,7 +291,7 @@
                     android:id="@+id/downKeyButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.85"
+                    android:layout_weight="0.78"
                     android:layout_marginStart="2dp"
                     android:layout_marginEnd="2dp"
                     android:gravity="center"
@@ -285,10 +301,23 @@
                     android:background="@color/key_bg" />
 
                 <TextView
+                    android:id="@+id/rightLockButton"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.78"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:gravity="center"
+                    android:text="@string/right_lock"
+                    android:textColor="@color/key_text"
+                    android:textSize="13sp"
+                    android:background="@color/key_bg" />
+
+                <TextView
                     android:id="@+id/rightClickButton"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.15"
+                    android:layout_weight="1.1"
                     android:layout_marginStart="2dp"
                     android:gravity="center"
                     android:text="@string/right_click"
@@ -298,7 +327,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Mac Keyboard / Numpad area (Right by default) -->
+        <!-- Mac Full Keyboard / Phone 26-Key Keyboard / Numpad area -->
         <com.example.remoteinput.ui.CompactKeyboardView
             android:id="@+id/keyboardView"
             android:layout_width="0dp"

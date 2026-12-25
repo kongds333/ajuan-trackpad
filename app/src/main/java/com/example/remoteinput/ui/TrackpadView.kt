@@ -27,9 +27,10 @@ class TrackpadView @JvmOverloads constructor(
 
     var listener: TrackpadListener? = null
     var sensitivity: Float = 1.4f
-    // true = Mac Natural Scrolling (two fingers swipe UP -> content moves UP / views below; swipe DOWN -> content moves DOWN)
     var naturalScroll: Boolean = true
-    var isLeftLocked: Boolean = false
+
+    // 0 = unlocked, 1 = left button locked, 2 = right button locked
+    var lockedButton: Int = 0
         set(value) {
             field = value
             invalidate()
@@ -77,7 +78,8 @@ class TrackpadView @JvmOverloads constructor(
     }
 
     private val trackpadLabel: String = context.getString(R.string.trackpad_label)
-    private val lockedLabel: String = context.getString(R.string.trackpad_locked_label)
+    private val leftLockedLabel: String = context.getString(R.string.trackpad_left_locked_label)
+    private val rightLockedLabel: String = context.getString(R.string.trackpad_right_locked_label)
 
     fun applyTheme(theme: AppTheme) {
         bgPaint.color = theme.trackpadBg
@@ -92,20 +94,23 @@ class TrackpadView @JvmOverloads constructor(
     private val cornerRadius = 12f * density
 
     override fun onDraw(canvas: Canvas) {
-        val pad = if (isLeftLocked) 1.5f * density else 0f
+        val isLocked = lockedButton != 0
+        val pad = if (isLocked) 1.5f * density else 0f
         bounds.set(pad, pad, width.toFloat() - pad, height.toFloat() - pad)
         canvas.drawRoundRect(bounds, cornerRadius, cornerRadius, bgPaint)
         canvas.drawRoundRect(
             bounds,
             cornerRadius,
             cornerRadius,
-            if (isLeftLocked) lockedBorderPaint else borderPaint
+            if (isLocked) lockedBorderPaint else borderPaint
         )
 
-        if (isLeftLocked) {
-            canvas.drawText(lockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
-        } else if (!isMoving) {
-            canvas.drawText(trackpadLabel, width / 2f, height / 2f + labelPaint.textSize / 3f, labelPaint)
+        when (lockedButton) {
+            1 -> canvas.drawText(leftLockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
+            2 -> canvas.drawText(rightLockedLabel, width / 2f, height / 2f + lockedLabelPaint.textSize / 3f, lockedLabelPaint)
+            else -> if (!isMoving) {
+                canvas.drawText(trackpadLabel, width / 2f, height / 2f + labelPaint.textSize / 3f, labelPaint)
+            }
         }
     }
 
@@ -156,8 +161,6 @@ class TrackpadView @JvmOverloads constructor(
                     val currentCenterY = twoFingerCenterY(event)
                     val scrollDy = currentCenterY - lastScrollY
                     val rawTicks = (scrollDy * 0.15f).toInt()
-                    // Mac Natural Scroll: swipe fingers UP (scrollDy < 0) -> negative wheel (scroll page down)
-                    // Traditional Scroll: swipe fingers UP (scrollDy < 0) -> positive wheel (scroll page up)
                     val scrollAmount = if (naturalScroll) rawTicks else -rawTicks
                     if (scrollAmount != 0) {
                         isMoving = true
@@ -174,7 +177,7 @@ class TrackpadView @JvmOverloads constructor(
                 val distY = abs(event.y - touchStartY)
                 val tapThreshold = 15f
 
-                if (!isLeftLocked && elapsed < 250 && distX < tapThreshold && distY < tapThreshold) {
+                if (lockedButton == 0 && elapsed < 250 && distX < tapThreshold && distY < tapThreshold) {
                     if (wasTwoFinger) {
                         listener?.onTwoFingerTap()
                     } else {

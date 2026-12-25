@@ -49,6 +49,10 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true)
         set(value) = prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
 
+    var keyboardLayoutMode: String
+        get() = prefs.getString(KEY_KB_LAYOUT_MODE, "MAC_FULL") ?: "MAC_FULL"
+        set(value) = prefs.edit().putString(KEY_KB_LAYOUT_MODE, value).apply()
+
     var useBuiltInKeyboard: Boolean
         get() = prefs.getBoolean(KEY_BUILTIN_KB, false)
         set(value) = prefs.edit().putBoolean(KEY_BUILTIN_KB, value).apply()
@@ -66,6 +70,7 @@ class SettingsManager(context: Context) {
         private const val KEY_ARROW_REPEAT_MS = "arrow_repeat_ms"
         private const val KEY_HAPTIC = "haptic_enabled"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val KEY_KB_LAYOUT_MODE = "kb_layout_mode_v8"
         private const val KEY_BUILTIN_KB = "use_builtin_keyboard"
     }
 }
